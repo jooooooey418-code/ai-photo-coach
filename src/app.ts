@@ -1,4 +1,5 @@
 import { attachCamera } from './camera';
+import { canCapture, safetyLabel } from './controls';
 import {
   ADVICE_STALE_MS,
   COACH_JPEG_QUALITY,
@@ -69,7 +70,10 @@ function boot(): void {
   const cue2 = byId<HTMLParagraphElement>('cue-2');
   const cueMeta = byId<HTMLParagraphElement>('cue-meta');
   const analyzeBtn = byId<HTMLButtonElement>('analyze-btn');
+  const analyzeLabel = analyzeBtn.querySelector('.action-label');
   const shutter = byId<HTMLButtonElement>('shutter-btn');
+  const safetyBtn = byId<HTMLButtonElement>('safety-btn');
+  const safetyText = byId<HTMLSpanElement>('safety-label');
   const voiceBtn = byId<HTMLButtonElement>('voice-btn');
   const gridBtn = byId<HTMLButtonElement>('grid-btn');
   const flipBtn = byId<HTMLButtonElement>('flip-btn');
@@ -109,6 +113,8 @@ function boot(): void {
   let photoUrl: string | null = null;
   let stillUrl: string | null = null;
   let capturing = false;
+  let safetyLocked = true;
+  let busy = false;
   let sourceKind: 'none' | 'camera' | 'file' | 'sample' = 'none';
 
   const synth = browserSynth();
@@ -186,7 +192,6 @@ function boot(): void {
     frames.classList.remove('stale');
     hint.hidden = true;
     readyPill.hidden = true;
-    shutter.classList.remove('is-ready');
     showIdle();
   }
 
@@ -247,7 +252,6 @@ function boot(): void {
     cue2.hidden = !lines[1];
     cueMeta.textContent = `完成度 ${lastAdvice.score}`;
     readyPill.hidden = !lastAdvice.ready || expired;
-    shutter.classList.toggle('is-ready', lastAdvice.ready && !expired);
   }
 
   function applyAdvice(advice: CoachAdvice): void {
@@ -278,12 +282,24 @@ function boot(): void {
     }
   }
 
-  function setBusy(busy: boolean): void {
-    loading.classList.toggle('on', busy);
-    loading.setAttribute('aria-hidden', busy ? 'false' : 'true');
-    analyzeBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
-    analyzeBtn.textContent = busy ? '看一下…' : '幫我看';
-    analyzeBtn.disabled = busy;
+  function setBusy(next: boolean): void {
+    busy = next;
+    loading.classList.toggle('on', next);
+    loading.setAttribute('aria-hidden', next ? 'false' : 'true');
+    analyzeBtn.classList.toggle('is-busy', next);
+    analyzeBtn.setAttribute('aria-busy', next ? 'true' : 'false');
+    if (analyzeLabel) analyzeLabel.textContent = next ? '分析中…' : '幫我看';
+    analyzeBtn.disabled = next;
+  }
+
+  function renderSafety(): void {
+    safetyBtn.classList.toggle('is-locked', safetyLocked);
+    safetyBtn.classList.toggle('is-unlocked', !safetyLocked);
+    safetyBtn.setAttribute('aria-pressed', safetyLocked ? 'true' : 'false');
+    safetyBtn.setAttribute('aria-label', safetyLocked ? '保險：AI 觀看，不能拍照' : '保險已解開，可以拍照');
+    safetyText.textContent = safetyLabel(safetyLocked);
+    analyzeBtn.hidden = !safetyLocked;
+    shutter.hidden = safetyLocked;
   }
 
   function showStill(url: string): Promise<void> {
@@ -362,6 +378,10 @@ function boot(): void {
   }
 
   async function onShutter(): Promise<void> {
+    if (!canCapture(safetyLocked)) {
+      toast('保險鎖住了，先撥到解鎖拍照。');
+      return;
+    }
     const source = sourceOf();
     if (!source) {
       toast('請先開啟相機或選一張照片。');
@@ -530,6 +550,11 @@ function boot(): void {
     persist();
   });
 
+  safetyBtn.addEventListener('click', () => {
+    if (busy) return;
+    safetyLocked = !safetyLocked;
+    renderSafety();
+  });
   analyzeBtn.addEventListener('click', () => {
     onAnalyze().catch(() => toast('分析失敗，請再試一次。'));
   });
@@ -624,7 +649,8 @@ function boot(): void {
     if (document.querySelector('dialog[open]')) return;
     if (event.code === 'Space') {
       event.preventDefault();
-      onShutter().catch(() => undefined);
+      if (canCapture(safetyLocked)) onShutter().catch(() => undefined);
+      else onAnalyze().catch(() => undefined);
     } else if (event.key === 'a' || event.key === 'A') {
       onAnalyze().catch(() => undefined);
     }
@@ -632,6 +658,7 @@ function boot(): void {
 
   new ResizeObserver(() => renderOverlay()).observe(stage);
   video.addEventListener('resize', () => renderOverlay());
+  renderSafety();
   renderChrome();
 }
 

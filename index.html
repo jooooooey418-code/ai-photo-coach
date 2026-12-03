@@ -22,7 +22,10 @@
         <div id="grid" class="grid" hidden></div>
         <div id="frames" class="frames"></div>
         <div id="hint" class="hint" hidden></div>
-        <div id="loading" class="loading-bar" role="progressbar" aria-hidden="true" aria-label="分析中"></div>
+        <svg id="loading" class="scan-ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <rect class="track" x="1.5" y="1.5" width="97" height="97" pathLength="100"></rect>
+          <rect class="beam" x="1.5" y="1.5" width="97" height="97" pathLength="100"></rect>
+        </svg>
         <div id="flash" class="flash"></div>
         <header class="topbar">
           <div class="modes" role="tablist" aria-label="拍攝模式">
@@ -72,11 +75,21 @@
         </div>
       </div>
       <footer class="controls">
-        <button type="button" id="analyze-btn" class="primary">幫我看</button>
-        <button type="button" id="shutter-btn" class="shutter" aria-label="快門"></button>
         <button type="button" id="voice-btn" class="icon-btn voice" aria-pressed="false" aria-label="語音教練">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l4 3V7L7 10H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 9a4 4 0 0 1 0 6M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
+        <div class="action-stack">
+          <button type="button" id="safety-btn" class="safety is-locked" aria-pressed="true" aria-label="保險：AI 觀看，不能拍照">
+            <span class="safety-knob" aria-hidden="true"></span>
+            <span id="safety-label" class="safety-label">🔒 AI 觀看</span>
+          </button>
+          <button type="button" id="analyze-btn" class="action-main">
+            <span class="action-icon" aria-hidden="true">✦</span>
+            <span class="action-label">幫我看</span>
+          </button>
+          <button type="button" id="shutter-btn" class="action-main shutter" hidden aria-label="拍照">拍照</button>
+        </div>
+        <span class="controls-balance" aria-hidden="true"></span>
       </footer>
     </div>
 
