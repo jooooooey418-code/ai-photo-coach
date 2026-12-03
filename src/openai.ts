@@ -1,5 +1,6 @@
 import { COACH_SCHEMA, REVIEW_SCHEMA } from './schema';
 import { COACH_USER_TEXT, DEFAULT_OPENAI_MODEL, REVIEW_USER_TEXT } from './config';
+import { clipError, redactSecrets } from './redact';
 import { normalizeBaseUrl } from './settings';
 import { VisionError } from './types';
 import type { GeminiKind } from './gemini';
@@ -61,6 +62,29 @@ export function buildOpenAIRequest(input: OpenAICallInput, includeReasoningEffor
   };
 }
 
+export function openAIErrorDetail(body: string, secret = ''): string {
+  let message = '';
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown };
+    const err = parsed?.error;
+    if (typeof err === 'string') message = err;
+    else if (err && typeof err === 'object' && typeof err.message === 'string') message = err.message;
+    else if (typeof parsed?.message === 'string') message = parsed.message;
+  } catch {
+    message = '';
+  }
+  return clipError(redactSecrets(message, [secret]), 120);
+}
+
+function openAIHttpError(status: number, body: string, secret: string): VisionError {
+  const detail = openAIErrorDetail(body, secret);
+  if (status === 404) {
+    return new VisionError(detail ? `找不到模型或位址。 ${detail}` : '找不到模型或位址。', 'http');
+  }
+  const base = `連線失敗（${status}）。`;
+  return new VisionError(detail ? `${base} ${detail}` : base, 'http');
+}
+
 export function readOpenAIText(payload: unknown): string | null {
   const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const choices = Array.isArray(record.choices) ? record.choices : [];
@@ -115,7 +139,7 @@ export async function callOpenAI(
     throw new VisionError('金鑰無效或這個位址拒絕連線。', 'http');
   }
   if (!response.ok) {
-    throw new VisionError(response.status === 404 ? '找不到模型或位址。' : `連線失敗（${response.status}）。`, 'http');
+    throw openAIHttpError(response.status, bodyText, input.apiKey);
   }
   let payload: unknown = {};
   try {

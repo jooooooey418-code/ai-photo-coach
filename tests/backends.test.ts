@@ -12,7 +12,7 @@ import { checkCoachGate } from '../src/gate';
 import { buildOpenAIRequest, callOpenAI, readOpenAIText, rejectsUnknownField } from '../src/openai';
 import { redactSecrets } from '../src/redact';
 import { COACH_SCHEMA, REVIEW_SCHEMA, toOpenApiSchema } from '../src/schema';
-import { createVisionClient } from '../src/vision';
+import { createVisionClient, TINY_JPEG } from '../src/vision';
 
 const KEY = 'test-key-value';
 const JPEG = 'abc123base64';
@@ -184,6 +184,35 @@ describe('openai request', () => {
       ),
     ).rejects.toMatchObject({ code: 'http' });
     expect(calls).toBe(1);
+  });
+
+  it('includes error.message from a failed response', async () => {
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ error: { message: 'Failed to load image or audio file' } }), { status: 400 });
+    await expect(
+      callOpenAI(
+        {
+          baseUrl: 'https://example.com',
+          model: DEFAULT_OPENAI_MODEL,
+          apiKey: '',
+          kind: 'coach',
+          systemText: 'sys',
+          base64Jpeg: JPEG,
+        },
+        fetchImpl,
+      ),
+    ).rejects.toThrow(/連線失敗（400）。 Failed to load image or audio file/);
+  });
+});
+
+describe('TINY_JPEG', () => {
+  it('is a real JPEG with SOI, SOF0, SOS, and EOI', () => {
+    const bytes = Buffer.from(TINY_JPEG, 'base64');
+    const hex = bytes.toString('hex');
+    expect(hex.startsWith('ffd8')).toBe(true);
+    expect(hex.includes('ffc0')).toBe(true);
+    expect(hex.includes('ffda')).toBe(true);
+    expect(hex.endsWith('ffd9')).toBe(true);
   });
 });
 
