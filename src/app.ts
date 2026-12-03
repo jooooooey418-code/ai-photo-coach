@@ -4,6 +4,7 @@ import {
   COACH_JPEG_QUALITY,
   COACH_LONG_EDGE,
   DEFAULT_COACH_MODEL,
+  DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENAI_MODEL,
   DEFAULT_REVIEW_MODEL,
   FULL_JPEG_QUALITY,
@@ -418,11 +419,12 @@ function boot(): void {
     settings.geminiApiKey = geminiKey.value.trim();
     settings.geminiCoachModel = coachModel.value.trim() || DEFAULT_COACH_MODEL;
     settings.geminiReviewModel = reviewModel.value.trim() || DEFAULT_REVIEW_MODEL;
-    settings.openaiBaseUrl = openaiBase.value.trim();
+    settings.openaiBaseUrl = openaiBase.value.trim() || DEFAULT_OPENAI_BASE_URL;
     settings.openaiModel = openaiModel.value.trim() || DEFAULT_OPENAI_MODEL;
     settings.openaiApiKey = openaiKey.value.trim();
     coachModel.value = settings.geminiCoachModel;
     reviewModel.value = settings.geminiReviewModel;
+    openaiBase.value = settings.openaiBaseUrl;
     openaiModel.value = settings.openaiModel;
     persist();
     togglePanels();

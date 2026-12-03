@@ -35,6 +35,9 @@ describe('settings', () => {
     expect(settings.geminiApiKey).toBe('  ');
     expect(settings.geminiCoachModel).toBe('gemini-3.5-flash-lite');
     expect(settings.geminiReviewModel).toBe('gemini-3.6-flash');
+    expect(settings.openaiBaseUrl).toBe('https://minijo-computing.taild4aa7e.ts.net');
+    expect(settings.openaiModel).toBe('orcarouter/Qwen3.8-27B-Uncensored:q8_0');
+    expect(sanitizeSettings({ openaiBaseUrl: '  ' }).openaiBaseUrl).toBe('https://minijo-computing.taild4aa7e.ts.net');
     expect(loadSettings({ getItem: () => null, setItem: () => undefined }).geminiApiKey).toBe('');
     expect(normalizeBaseUrl('https://host.ts.net/ollama/')).toBe('https://host.ts.net/ollama');
     expect(normalizeBaseUrl('ftp://nope')).toBeNull();

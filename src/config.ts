@@ -2,7 +2,8 @@ export const APP_STORAGE_KEY = 'ai-photo-coach:v1';
 
 export const DEFAULT_COACH_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_REVIEW_MODEL = 'gemini-3.6-flash';
-export const DEFAULT_OPENAI_MODEL = 'qwen2.5vl:7b';
+export const DEFAULT_OPENAI_BASE_URL = 'https://minijo-computing.taild4aa7e.ts.net';
+export const DEFAULT_OPENAI_MODEL = 'orcarouter/Qwen3.8-27B-Uncensored:q8_0';
 
 export const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com/v1beta/models';
 

@@ -46,9 +46,9 @@ iPhone 的 Safari 與「加入主畫面」後的 App 儲存空間是分開的，
 
 ### OpenAI 相容／Ollama
 
-- Base URL 例：`https://your-host.ts.net`
-- 模型預設：`qwen2.5vl:7b`
-- 呼叫 `{baseUrl}/v1/chat/completions`，圖片是 base64 `image_url`
+- Base URL 預設：`https://minijo-computing.taild4aa7e.ts.net`（可改）
+- 模型預設：`orcarouter/Qwen3.8-27B-Uncensored:q8_0`（可改）
+- 呼叫 `{baseUrl}/v1/chat/completions`，圖片是 base64 `image_url`，並帶 `reasoning_effort: "none"`。若伺服器回 HTTP 400 表示不認得這個欄位，會自動拿掉再送一次。
 - API 金鑰可留空。GitHub Pages 是 HTTPS，所以位址也要是 HTTPS
 
 ### 示範模式
@@ -78,4 +78,4 @@ npm run build
 
 `npm run lint` 是 `tsc --noEmit`。測試涵蓋 JSON 解析、構圖座標、Gemini／OpenAI 請求組裝、節流，以及原始碼不得寫入金鑰。
 
-這次結果：33 個測試通過，型別檢查與正式建置通過。在 390×844、402×874、412×915 三個直向寬度上沒有橫向溢出，可見按鈕至少 44×44，示範模式沒有 console error。
+這次結果：35 個測試通過，型別檢查與正式建置通過。在 390×844、402×874、412×915 三個直向寬度上沒有橫向溢出，可見按鈕至少 44×44，示範模式沒有 console error。
