@@ -64,10 +64,6 @@
         </div>
         <button type="button" id="tap-play" class="primary tap-play" hidden>點一下開始相機</button>
         <div id="ready-pill" class="ready-pill" hidden>可以拍了</div>
-        <label id="zoom-wrap" class="zoom" hidden>
-          <span>變焦</span>
-          <input id="zoom-input" type="range" min="1" max="1" step="0.1" value="1" aria-label="變焦" />
-        </label>
         <div id="cue" class="cue" aria-live="polite">
           <p id="cue-1" class="cue-line"></p>
           <p id="cue-2" class="cue-line" hidden></p>
@@ -79,6 +75,14 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l4 3V7L7 10H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 9a4 4 0 0 1 0 6M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
         <div class="action-stack">
+          <div class="zoom-dock">
+            <div class="zoom-readout-row">
+              <span id="zoom-readout" class="zoom-readout">1.0x</span>
+              <button type="button" id="zoom-apply" class="zoom-apply" hidden>套用建議倍率</button>
+            </div>
+            <div id="zoom-presets" class="zoom-presets" role="group" aria-label="變焦預設"></div>
+            <input id="zoom-input" class="zoom-slider" type="range" min="1" max="3" step="0.1" value="1" aria-label="變焦" />
+          </div>
           <button type="button" id="safety-btn" class="safety is-locked" aria-pressed="true" aria-label="保險：AI 觀看，不能拍照">
             <span class="safety-knob" aria-hidden="true"></span>
             <span id="safety-label" class="safety-label">🔒 AI 觀看</span>

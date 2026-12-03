@@ -14,6 +14,7 @@ import {
   REVIEW_LONG_EDGE,
 } from './config';
 import { dataUrlParts, jpegBlob, jpegDataUrl } from './capture';
+import { formatZoom, planZoom, presetStates, sliderRange, suggestedZoom, ZOOM_PRESETS, type HardwareZoom } from './zoom';
 import { thisDeviceIsIos } from './device';
 import { friendlyVisionMessage } from './gemini';
 import { mapBox, smoothCrop } from './geometry';
@@ -63,7 +64,9 @@ function boot(): void {
   const fallback = byId<HTMLDivElement>('fallback');
   const tapPlay = byId<HTMLButtonElement>('tap-play');
   const readyPill = byId<HTMLDivElement>('ready-pill');
-  const zoomWrap = byId<HTMLLabelElement>('zoom-wrap');
+  const zoomReadout = byId<HTMLSpanElement>('zoom-readout');
+  const zoomApply = byId<HTMLButtonElement>('zoom-apply');
+  const zoomPresets = byId<HTMLDivElement>('zoom-presets');
   const zoomInput = byId<HTMLInputElement>('zoom-input');
   const cue = byId<HTMLDivElement>('cue');
   const cue1 = byId<HTMLParagraphElement>('cue-1');
@@ -115,6 +118,12 @@ function boot(): void {
   let capturing = false;
   let safetyLocked = true;
   let busy = false;
+  let hardwareZoom: HardwareZoom | null = null;
+  let ultraWideId: string | null = null;
+  let zoomValue = 1;
+  let digitalZoom = 1;
+  let zoomDragging = false;
+  let applyingZoom = false;
   let sourceKind: 'none' | 'camera' | 'file' | 'sample' = 'none';
 
   const synth = browserSynth();
@@ -128,12 +137,18 @@ function boot(): void {
       still.classList.add('off');
       fallback.hidden = true;
       tapPlay.hidden = true;
-      updateZoom();
+      void syncZoomFromCamera();
       renderChrome();
       renderOverlay();
     },
     onStopped: () => {
-      zoomWrap.hidden = true;
+      hardwareZoom = null;
+      if (zoomValue < 1) zoomValue = 1;
+      const plan = planZoom(zoomValue, null, false);
+      zoomValue = plan.value;
+      digitalZoom = plan.digitalZoom;
+      applyPreview();
+      renderZoomUi();
     },
     onError: (message) => {
       video.classList.add('off');
@@ -267,6 +282,7 @@ function boot(): void {
     }
     wasReady = advice.ready;
     renderOverlay();
+    renderZoomUi();
     window.clearTimeout(staleTimer);
     staleTimer = window.setTimeout(() => {
       expired = true;
@@ -352,7 +368,7 @@ function boot(): void {
     }
     setBusy(true);
     try {
-      const dataUrl = jpegDataUrl(source.el, source.w, source.h, COACH_LONG_EDGE, COACH_JPEG_QUALITY, source.mirror);
+      const dataUrl = jpegDataUrl(source.el, source.w, source.h, COACH_LONG_EDGE, COACH_JPEG_QUALITY, source.mirror, digitalZoom);
       const advice = await vision.coach(settings, dataUrlParts(dataUrl).base64, settings.mode);
       applyAdvice(advice);
     } catch (error) {
@@ -395,8 +411,8 @@ function boot(): void {
     void flash.offsetWidth;
     flash.classList.add('on');
     try {
-      const blob = await jpegBlob(source.el, source.w, source.h, FULL_MAX_EDGE, FULL_JPEG_QUALITY, source.mirror);
-      const reviewUrl = jpegDataUrl(source.el, source.w, source.h, REVIEW_LONG_EDGE, REVIEW_JPEG_QUALITY, source.mirror);
+      const blob = await jpegBlob(source.el, source.w, source.h, FULL_MAX_EDGE, FULL_JPEG_QUALITY, source.mirror, digitalZoom);
+      const reviewUrl = jpegDataUrl(source.el, source.w, source.h, REVIEW_LONG_EDGE, REVIEW_JPEG_QUALITY, source.mirror, digitalZoom);
       const base64 = dataUrlParts(reviewUrl).base64;
       photoFile = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
       if (photoUrl) URL.revokeObjectURL(photoUrl);
@@ -420,17 +436,126 @@ function boot(): void {
     }
   }
 
-  function updateZoom(): void {
-    const range = camera.zoomRange();
-    if (!range) {
-      zoomWrap.hidden = true;
-      return;
+  function adviceZoom(): number | null {
+    if (!lastAdvice) return null;
+    return suggestedZoom(`${lastAdvice.focalAngle} ${lastAdvice.instruction}`);
+  }
+
+  function applyPreview(): void {
+    const scale = digitalZoom > 1.001 ? `scale(${digitalZoom})` : '';
+    if (!video.classList.contains('off')) {
+      const mirror = camera.facing === 'user' ? 'scaleX(-1)' : '';
+      video.style.transform = [mirror, scale].filter(Boolean).join(' ');
     }
-    zoomWrap.hidden = false;
+    if (!still.classList.contains('off')) still.style.transform = scale;
+  }
+
+  function renderZoomUi(): void {
+    const range = sliderRange(hardwareZoom, Boolean(ultraWideId));
     zoomInput.min = String(range.min);
     zoomInput.max = String(range.max);
     zoomInput.step = String(range.step);
-    zoomInput.value = String(range.min);
+    zoomInput.value = String(zoomValue);
+    zoomReadout.textContent = formatZoom(zoomValue);
+    zoomReadout.classList.toggle('is-live', zoomDragging);
+    const suggestion = adviceZoom();
+    const canApply = suggestion != null && Math.abs(suggestion - zoomValue) > 0.05;
+    zoomApply.hidden = !canApply;
+    if (suggestion != null) zoomApply.textContent = `套用 ${formatZoom(suggestion)}`;
+    if (!zoomPresets.childElementCount) {
+      for (const level of ZOOM_PRESETS) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.zoom = String(level);
+        button.textContent = level === 2.5 || level === 0.5 ? `${level}x` : `${level}x`;
+        button.addEventListener('click', () => {
+          void commitZoom(level, true);
+        });
+        zoomPresets.append(button);
+      }
+    }
+    const states = presetStates(hardwareZoom, Boolean(ultraWideId));
+    for (const button of zoomPresets.querySelectorAll<HTMLButtonElement>('button')) {
+      const level = Number(button.dataset.zoom);
+      const state = states.find((item) => item.level === level);
+      if (!state) continue;
+      button.disabled = !state.enabled;
+      button.title = state.title;
+      button.setAttribute('aria-label', state.enabled ? state.title : state.title);
+      button.classList.toggle('is-active', state.enabled && Math.abs(level - zoomValue) < 0.051);
+      button.classList.toggle('is-suggested', suggestion != null && Math.abs(level - suggestion) < 0.051);
+    }
+  }
+
+  async function syncZoomFromCamera(): Promise<void> {
+    hardwareZoom = camera.zoomRange();
+    if (camera.facing === 'environment' && !camera.usingOverride()) {
+      ultraWideId = await camera.findUltraWide();
+    }
+    if (camera.usingOverride() && zoomValue < 1) {
+      digitalZoom = 1;
+      applyPreview();
+      renderZoomUi();
+      return;
+    }
+    const plan = planZoom(zoomValue, hardwareZoom, Boolean(ultraWideId));
+    zoomValue = plan.value;
+    digitalZoom = plan.digitalZoom;
+    if (plan.hardwareZoom != null && !plan.useUltraWide) {
+      await camera.setZoom(plan.hardwareZoom).catch(() => undefined);
+    }
+    applyPreview();
+    renderZoomUi();
+  }
+
+  async function commitZoom(requested: number, allowDeviceSwitch: boolean): Promise<void> {
+    if (applyingZoom) return;
+    const plan = planZoom(requested, hardwareZoom, Boolean(ultraWideId));
+    if (allowDeviceSwitch && plan.useUltraWide && ultraWideId && !camera.usingOverride()) {
+      applyingZoom = true;
+      zoomValue = plan.value;
+      digitalZoom = 1;
+      applyPreview();
+      renderZoomUi();
+      try {
+        await camera.useDevice(ultraWideId);
+      } catch {
+        zoomValue = 1;
+        digitalZoom = 1;
+        toast('此瀏覽器鏡頭最低 1x');
+        renderZoomUi();
+      } finally {
+        applyingZoom = false;
+      }
+      return;
+    }
+    if (allowDeviceSwitch && !plan.useUltraWide && camera.usingOverride()) {
+      applyingZoom = true;
+      zoomValue = Math.max(1, plan.value);
+      try {
+        await camera.useDevice(null);
+      } finally {
+        applyingZoom = false;
+      }
+      return;
+    }
+    zoomValue = plan.value;
+    digitalZoom = plan.digitalZoom;
+    if (plan.hardwareZoom != null) {
+      try {
+        await camera.setZoom(plan.hardwareZoom);
+      } catch {
+        if (plan.value < 1) {
+          zoomValue = 1;
+          digitalZoom = 1;
+          toast('此瀏覽器鏡頭最低 1x');
+        } else {
+          digitalZoom = Math.max(1, plan.value);
+        }
+      }
+    }
+    applyPreview();
+    renderZoomUi();
   }
 
   function readForm(): void {
@@ -563,7 +688,47 @@ function boot(): void {
   });
 
   zoomInput.addEventListener('input', () => {
-    camera.setZoom(Number(zoomInput.value)).catch(() => undefined);
+    void commitZoom(Number(zoomInput.value), true);
+  });
+  const zoomDrag = (active: boolean) => {
+    zoomDragging = active;
+    renderZoomUi();
+  };
+  zoomInput.addEventListener('pointerdown', () => zoomDrag(true));
+  zoomInput.addEventListener('pointerup', () => zoomDrag(false));
+  zoomInput.addEventListener('pointercancel', () => zoomDrag(false));
+  zoomApply.addEventListener('click', () => {
+    const target = adviceZoom();
+    if (target == null) return;
+    void commitZoom(target, true);
+  });
+  let pinch: { distance: number; zoom: number } | null = null;
+  const pinchDistance = (touches: TouchList) => {
+    const a = touches[0];
+    const b = touches[1];
+    if (!a || !b) return 0;
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  };
+  stage.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 2) return;
+    pinch = { distance: pinchDistance(event.touches), zoom: zoomValue };
+    zoomDrag(true);
+  }, { passive: true });
+  stage.addEventListener('touchmove', (event) => {
+    if (!pinch || event.touches.length !== 2) return;
+    event.preventDefault();
+    const distance = pinchDistance(event.touches);
+    if (pinch.distance <= 0) return;
+    void commitZoom(pinch.zoom * (distance / pinch.distance), true);
+  }, { passive: false });
+  stage.addEventListener('touchend', (event) => {
+    if (event.touches.length > 0) return;
+    pinch = null;
+    zoomDrag(false);
+  });
+  stage.addEventListener('touchcancel', () => {
+    pinch = null;
+    zoomDrag(false);
   });
 
   settingsBtn.addEventListener('click', () => {
@@ -659,6 +824,7 @@ function boot(): void {
   new ResizeObserver(() => renderOverlay()).observe(stage);
   video.addEventListener('resize', () => renderOverlay());
   renderSafety();
+  renderZoomUi();
   renderChrome();
 }
 
