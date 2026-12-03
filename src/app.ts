@@ -14,7 +14,7 @@ import {
   REVIEW_LONG_EDGE,
 } from './config';
 import { captureCanvas, dataUrlParts, jpegDataUrl } from './capture';
-import type { FrameMode } from './frame';
+import { mapBoxIntoFrame, viewfinderFrameRect, type FrameMode } from './frame';
 import { LOOKS, renderLookCanvas, type LookId } from './filters';
 import {
   DEFAULT_MASTER_STYLES,
@@ -243,14 +243,27 @@ function boot(): void {
     return null;
   }
 
+  function layoutGuides(): void {
+    const rect = viewfinderFrameRect(stage.clientWidth, stage.clientHeight, frameMode);
+    grid.style.left = `${rect.left}px`;
+    grid.style.top = `${rect.top}px`;
+    grid.style.width = `${rect.width}px`;
+    grid.style.height = `${rect.height}px`;
+  }
+
   function renderOverlay(): void {
+    layoutGuides();
     const source = sourceOf();
     if (!lastAdvice || !source) {
       frames.replaceChildren();
       hint.hidden = true;
       return;
     }
-    const rect = mapBox(lastAdvice.cropBox, source.w, source.h, stage.clientWidth, stage.clientHeight);
+    const frameRect = viewfinderFrameRect(stage.clientWidth, stage.clientHeight, frameMode);
+    const rect =
+      frameMode === 'four'
+        ? mapBoxIntoFrame(lastAdvice.cropBox, frameRect)
+        : mapBox(lastAdvice.cropBox, source.w, source.h, stage.clientWidth, stage.clientHeight);
     frames.classList.toggle('stale', expired);
     const frame = document.createElement('div');
     frame.className = `frame${lastAdvice.ready ? ' is-ready' : ''}`;
@@ -471,6 +484,7 @@ function boot(): void {
     frameMask.classList.toggle('is-full', frameMode === 'full');
     ratioFour.setAttribute('aria-pressed', frameMode === 'four' ? 'true' : 'false');
     ratioFull.setAttribute('aria-pressed', frameMode === 'full' ? 'true' : 'false');
+    renderOverlay();
   }
 
   function renderMaster(): void {
@@ -961,11 +975,15 @@ function boot(): void {
   new ResizeObserver(() => renderOverlay()).observe(stage);
   video.addEventListener('resize', () => renderOverlay());
   ratioFour.addEventListener('click', () => {
+    if (frameMode === 'four') return;
     frameMode = 'four';
+    clearAdvice();
     renderFrame();
   });
   ratioFull.addEventListener('click', () => {
+    if (frameMode === 'full') return;
     frameMode = 'full';
+    clearAdvice();
     renderFrame();
   });
   for (const style of MASTER_STYLES) {

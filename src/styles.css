@@ -76,8 +76,7 @@ button {
 
 .grid {
   position: absolute;
-  inset: 0;
-  z-index: 1;
+  z-index: 3;
   pointer-events: none;
   background:
     linear-gradient(to right, transparent 33.33%, rgba(255, 255, 255, 0.45) 33.33%, rgba(255, 255, 255, 0.45) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255, 255, 255, 0.45) 66.66%, rgba(255, 255, 255, 0.45) calc(66.66% + 1px), transparent calc(66.66% + 1px)),
