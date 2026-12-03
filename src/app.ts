@@ -13,7 +13,16 @@ import {
   REVIEW_JPEG_QUALITY,
   REVIEW_LONG_EDGE,
 } from './config';
-import { dataUrlParts, jpegBlob, jpegDataUrl } from './capture';
+import { captureCanvas, dataUrlParts, jpegDataUrl } from './capture';
+import type { FrameMode } from './frame';
+import { LOOKS, renderLookCanvas, type LookId } from './filters';
+import {
+  DEFAULT_MASTER_STYLES,
+  MASTER_STYLES,
+  masterButtonLabel,
+  masterFilename,
+  masterPrompt,
+} from './masterShare';
 import { formatZoom, planZoom, presetStates, sliderRange, suggestedZoom, ZOOM_PRESETS, type HardwareZoom } from './zoom';
 import { thisDeviceIsIos } from './device';
 import { friendlyVisionMessage } from './gemini';
@@ -87,6 +96,15 @@ function boot(): void {
   const captureInput = byId<HTMLInputElement>('capture-input');
   const settingsDialog = byId<HTMLDialogElement>('settings-dialog');
   const reviewDialog = byId<HTMLDialogElement>('review-dialog');
+  const masterDialog = byId<HTMLDialogElement>('master-dialog');
+  const lookRow = byId<HTMLDivElement>('look-row');
+  const frameMask = byId<HTMLDivElement>('frame-mask');
+  const ratioFour = byId<HTMLButtonElement>('ratio-four');
+  const ratioFull = byId<HTMLButtonElement>('ratio-full');
+  const masterStyles = byId<HTMLDivElement>('master-styles');
+  const masterSend = byId<HTMLButtonElement>('master-send');
+  const masterDeclutter = byId<HTMLInputElement>('master-declutter');
+  const masterReframe = byId<HTMLInputElement>('master-reframe');
   const toastEl = byId<HTMLDivElement>('toast');
   const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('.mode')];
 
@@ -124,6 +142,11 @@ function boot(): void {
   let digitalZoom = 1;
   let zoomDragging = false;
   let applyingZoom = false;
+  let frameMode: FrameMode = 'four';
+  let originalCanvas: HTMLCanvasElement | null = null;
+  let originalBlob: Blob | null = null;
+  let activeLook: LookId = 'original';
+  const selectedStyles = new Set<string>(DEFAULT_MASTER_STYLES);
   let sourceKind: 'none' | 'camera' | 'file' | 'sample' = 'none';
 
   const synth = browserSynth();
@@ -368,7 +391,16 @@ function boot(): void {
     }
     setBusy(true);
     try {
-      const dataUrl = jpegDataUrl(source.el, source.w, source.h, COACH_LONG_EDGE, COACH_JPEG_QUALITY, source.mirror, digitalZoom);
+      const dataUrl = jpegDataUrl(
+        source.el,
+        source.w,
+        source.h,
+        COACH_LONG_EDGE,
+        COACH_JPEG_QUALITY,
+        source.mirror,
+        digitalZoom,
+        frameMode,
+      );
       const advice = await vision.coach(settings, dataUrlParts(dataUrl).base64, settings.mode);
       applyAdvice(advice);
     } catch (error) {
@@ -383,6 +415,7 @@ function boot(): void {
     reviewLine.textContent = '正在看這張照片…';
     reviewHigh.textContent = '';
     reviewNext.textContent = '';
+    paintLooks();
     const ios = thisDeviceIsIos();
     const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
     reviewIos.hidden = !ios;
@@ -391,6 +424,90 @@ function boot(): void {
     downloadLink.download = file.name;
     if (!reviewDialog.open) reviewDialog.showModal();
     if (!canShare && ios) reviewIos.hidden = false;
+  }
+
+  function paintLooks(): void {
+    if (!originalCanvas) return;
+    lookRow.replaceChildren();
+    for (const look of LOOKS) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.classList.toggle('is-active', look.id === activeLook);
+      const thumb = document.createElement('img');
+      thumb.alt = '';
+      thumb.src = renderLookCanvas(originalCanvas, look.id, 96).toDataURL('image/jpeg', 0.72);
+      const label = document.createElement('span');
+      label.textContent = look.label;
+      button.append(thumb, label);
+      button.addEventListener('click', () => {
+        void selectLook(look.id);
+      });
+      lookRow.append(button);
+    }
+  }
+
+  async function selectLook(id: LookId): Promise<void> {
+    if (!originalCanvas) return;
+    activeLook = id;
+    const rendered = id === 'original' ? originalCanvas : renderLookCanvas(originalCanvas, id);
+    const blob = await canvasToBlob(rendered, id === 'original' ? FULL_JPEG_QUALITY : 0.92);
+    const name = id === 'original' ? `photo-${Date.now()}.jpg` : `photo-${LOOKS.find((look) => look.id === id)?.label ?? id}.jpg`;
+    replacePhoto(blob, name);
+    for (const button of lookRow.querySelectorAll('button')) {
+      button.classList.toggle('is-active', button.querySelector('span')?.textContent === LOOKS.find((look) => look.id === id)?.label);
+    }
+  }
+
+  function replacePhoto(blob: Blob, name: string): void {
+    photoFile = new File([blob], name, { type: 'image/jpeg' });
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = URL.createObjectURL(blob);
+    reviewImg.src = photoUrl;
+    downloadLink.href = photoUrl;
+    downloadLink.download = name;
+  }
+
+  function renderFrame(): void {
+    frameMask.classList.toggle('is-full', frameMode === 'full');
+    ratioFour.setAttribute('aria-pressed', frameMode === 'four' ? 'true' : 'false');
+    ratioFull.setAttribute('aria-pressed', frameMode === 'full' ? 'true' : 'false');
+  }
+
+  function renderMaster(): void {
+    const count = selectedStyles.size;
+    masterSend.disabled = count === 0;
+    masterSend.textContent = masterButtonLabel(count);
+    for (const button of masterStyles.querySelectorAll<HTMLButtonElement>('button')) {
+      button.classList.toggle('is-on', selectedStyles.has(button.dataset.code ?? ''));
+      button.setAttribute('aria-pressed', selectedStyles.has(button.dataset.code ?? '') ? 'true' : 'false');
+    }
+  }
+
+  async function sendMaster(): Promise<void> {
+    if (!originalBlob || selectedStyles.size === 0) return;
+    const request = {
+      styles: MASTER_STYLES.map((style) => style.code).filter((code) => selectedStyles.has(code)),
+      ratio: frameMode === 'four' ? ('4:5' as const) : ('原比例' as const),
+      declutter: masterDeclutter.checked,
+      reframe: masterReframe.checked,
+    };
+    const prompt = masterPrompt(request);
+    if (!originalBlob) return;
+    const file = new File([originalBlob], masterFilename(request), { type: 'image/jpeg' });
+    void navigator.clipboard
+      ?.writeText(prompt)
+      .then(() => toast('已複製風格指令，點選 Grok Bot 即可傳送'))
+      .catch(() => undefined);
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }) && navigator.share) {
+      navigator.share({ files: [file], title: '小喬大師精修', text: prompt }).catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        downloadFile(file);
+        toast('已下載照片。請在 Grok Bot 附上這張照片，風格指令已複製。');
+      });
+      return;
+    }
+    downloadFile(file);
+    toast('已下載照片。請在 Grok Bot 附上這張照片，風格指令已複製。');
   }
 
   async function onShutter(): Promise<void> {
@@ -411,8 +528,28 @@ function boot(): void {
     void flash.offsetWidth;
     flash.classList.add('on');
     try {
-      const blob = await jpegBlob(source.el, source.w, source.h, FULL_MAX_EDGE, FULL_JPEG_QUALITY, source.mirror, digitalZoom);
-      const reviewUrl = jpegDataUrl(source.el, source.w, source.h, REVIEW_LONG_EDGE, REVIEW_JPEG_QUALITY, source.mirror, digitalZoom);
+      originalCanvas = captureCanvas(
+        source.el,
+        source.w,
+        source.h,
+        FULL_MAX_EDGE,
+        source.mirror,
+        digitalZoom,
+        frameMode,
+      );
+      activeLook = 'original';
+      const blob = await canvasToBlob(originalCanvas, FULL_JPEG_QUALITY);
+      originalBlob = blob;
+      const reviewUrl = jpegDataUrl(
+        source.el,
+        source.w,
+        source.h,
+        REVIEW_LONG_EDGE,
+        REVIEW_JPEG_QUALITY,
+        source.mirror,
+        digitalZoom,
+        frameMode,
+      );
       const base64 = dataUrlParts(reviewUrl).base64;
       photoFile = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
       if (photoUrl) URL.revokeObjectURL(photoUrl);
@@ -823,9 +960,51 @@ function boot(): void {
 
   new ResizeObserver(() => renderOverlay()).observe(stage);
   video.addEventListener('resize', () => renderOverlay());
+  ratioFour.addEventListener('click', () => {
+    frameMode = 'four';
+    renderFrame();
+  });
+  ratioFull.addEventListener('click', () => {
+    frameMode = 'full';
+    renderFrame();
+  });
+  for (const style of MASTER_STYLES) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.code = style.code;
+    button.textContent = style.label;
+    button.addEventListener('click', () => {
+      if (selectedStyles.has(style.code)) selectedStyles.delete(style.code);
+      else selectedStyles.add(style.code);
+      renderMaster();
+    });
+    masterStyles.append(button);
+  }
+  masterDeclutter.addEventListener('change', () => renderMaster());
+  masterReframe.addEventListener('change', () => renderMaster());
+  byId<HTMLButtonElement>('master-open').addEventListener('click', () => {
+    renderMaster();
+    if (!masterDialog.open) masterDialog.showModal();
+  });
+  byId<HTMLButtonElement>('close-master').addEventListener('click', () => masterDialog.close());
+  masterDialog.addEventListener('click', (event) => {
+    if (event.target === masterDialog) masterDialog.close();
+  });
+  masterSend.addEventListener('click', () => {
+    void sendMaster();
+  });
+  byId<HTMLButtonElement>('retake-btn').addEventListener('click', () => reviewDialog.close());
+  renderFrame();
+  renderMaster();
   renderSafety();
   renderZoomUi();
   renderChrome();
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('無法輸出照片'))), 'image/jpeg', quality);
+  });
 }
 
 function downloadFile(file: File): void {
