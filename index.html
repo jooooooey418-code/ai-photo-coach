@@ -84,11 +84,12 @@
     <input id="capture-input" type="file" accept="image/*" capture="environment" hidden />
 
     <dialog id="settings-dialog" aria-labelledby="settings-title">
-      <form id="settings-form" class="sheet" autocomplete="off">
+      <form id="settings-form" class="sheet sheet-settings" autocomplete="off">
         <div class="sheet-head">
-          <h2 id="settings-title">設定</h2>
           <button type="button" id="close-settings" class="ghost">關閉</button>
+          <h2 id="settings-title">設定</h2>
         </div>
+        <div class="sheet-scroll">
         <fieldset class="choices">
           <legend>分析後端</legend>
           <label class="choice"><input type="radio" name="backend" value="gemini" /> Google Gemini</label>
@@ -127,14 +128,18 @@
           金鑰只存在這台裝置的瀏覽器 localStorage，不會寫進這個網站的程式，也不會送到 GitHub。請不要把金鑰貼到聊天或截圖。免費層的 Gemini 可能把照片用來改進 Google 產品；若要避免，請改用付費方案。iPhone 的 Safari 與加入主畫面後的 App 儲存是分開的，安裝後要在 App 裡再貼一次金鑰。建議在 Google AI Studio 把金鑰的 HTTP 參照網址限制為 https://jooooooey418-code.github.io/* 。
         </p>
         <p class="fine">iPhone：Safari 分享 → 加入主畫面。Android：Chrome 選單 → 安裝應用程式或加到主畫面。</p>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="done-settings" class="primary wide">完成</button>
+        </div>
       </form>
     </dialog>
 
     <dialog id="review-dialog" aria-labelledby="review-title">
       <div class="sheet">
         <div class="sheet-head">
-          <h2 id="review-title">一句話復盤</h2>
           <button type="button" id="close-review" class="ghost">關閉</button>
+          <h2 id="review-title">一句話復盤</h2>
         </div>
         <img id="review-img" alt="剛拍下的照片" />
         <p id="review-ios" class="fine" hidden>若沒有分享選單，請長按上方圖片，再點「加入照片」。</p>

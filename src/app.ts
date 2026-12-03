@@ -545,7 +545,9 @@ function boot(): void {
     fillForm();
     if (!settingsDialog.open) settingsDialog.showModal();
   });
-  byId<HTMLButtonElement>('close-settings').addEventListener('click', () => settingsDialog.close());
+  const closeSettings = () => settingsDialog.close();
+  byId<HTMLButtonElement>('close-settings').addEventListener('click', closeSettings);
+  byId<HTMLButtonElement>('done-settings').addEventListener('click', closeSettings);
   settingsDialog.addEventListener('click', (event) => {
     if (event.target === settingsDialog) settingsDialog.close();
   });
