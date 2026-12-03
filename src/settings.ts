@@ -1,6 +1,7 @@
 import {
   APP_STORAGE_KEY,
   DEFAULT_COACH_MODEL,
+  DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENAI_MODEL,
   DEFAULT_REVIEW_MODEL,
 } from './config';
@@ -11,7 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   geminiApiKey: '',
   geminiCoachModel: DEFAULT_COACH_MODEL,
   geminiReviewModel: DEFAULT_REVIEW_MODEL,
-  openaiBaseUrl: '',
+  openaiBaseUrl: DEFAULT_OPENAI_BASE_URL,
   openaiModel: DEFAULT_OPENAI_MODEL,
   openaiApiKey: '',
   voiceEnabled: false,
@@ -37,7 +38,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     geminiApiKey: str(record.geminiApiKey, ''),
     geminiCoachModel: str(record.geminiCoachModel, DEFAULT_COACH_MODEL).trim() || DEFAULT_COACH_MODEL,
     geminiReviewModel: str(record.geminiReviewModel, DEFAULT_REVIEW_MODEL).trim() || DEFAULT_REVIEW_MODEL,
-    openaiBaseUrl: str(record.openaiBaseUrl, '').trim(),
+    openaiBaseUrl: str(record.openaiBaseUrl, DEFAULT_OPENAI_BASE_URL).trim() || DEFAULT_OPENAI_BASE_URL,
     openaiModel: str(record.openaiModel, DEFAULT_OPENAI_MODEL).trim() || DEFAULT_OPENAI_MODEL,
     openaiApiKey: str(record.openaiApiKey, ''),
     voiceEnabled: record.voiceEnabled === true,

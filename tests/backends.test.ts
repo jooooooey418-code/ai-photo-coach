@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COACH_MODEL, DEFAULT_REVIEW_MODEL } from '../src/config';
+import { DEFAULT_COACH_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_REVIEW_MODEL } from '../src/config';
 import {
   buildGeminiRequest,
   callGemini,
@@ -9,7 +9,7 @@ import {
   readGeminiOutcome,
 } from '../src/gemini';
 import { checkCoachGate } from '../src/gate';
-import { buildOpenAIRequest, readOpenAIText } from '../src/openai';
+import { buildOpenAIRequest, callOpenAI, readOpenAIText, rejectsUnknownField } from '../src/openai';
 import { redactSecrets } from '../src/redact';
 import { COACH_SCHEMA, REVIEW_SCHEMA, toOpenApiSchema } from '../src/schema';
 import { createVisionClient } from '../src/vision';
@@ -105,7 +105,7 @@ describe('openai request', () => {
   it('posts a data-url image and omits the bearer when no key is set', () => {
     const request = buildOpenAIRequest({
       baseUrl: 'https://host.ts.net/ollama/',
-      model: 'qwen2.5vl:7b',
+      model: DEFAULT_OPENAI_MODEL,
       apiKey: '',
       kind: 'coach',
       systemText: 'sys',
@@ -113,6 +113,7 @@ describe('openai request', () => {
     });
     expect(request.url).toBe('https://host.ts.net/ollama/v1/chat/completions');
     expect(request.headers.Authorization).toBeUndefined();
+    expect(request.body.reasoning_effort).toBe('none');
     expect(request.body.stream).toBe(false);
     const content = ((request.body.messages as { content: unknown }[])[1]).content as {
       image_url: { url: string };
@@ -130,8 +131,59 @@ describe('openai request', () => {
       base64Jpeg: JPEG,
     });
     expect(request.headers.Authorization).toBe('Bearer secret-token');
-    expect(request.body.model).toBe('qwen2.5vl:7b');
+    expect(request.body.model).toBe('orcarouter/Qwen3.8-27B-Uncensored:q8_0');
+    expect(request.body.reasoning_effort).toBe('none');
     expect(readOpenAIText({ choices: [{ message: { content: [{ type: 'text', text: '{"a":1}' }] } }] })).toBe('{"a":1}');
+  });
+
+  it('retries without reasoning_effort when a server rejects that field', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return new Response(JSON.stringify({ error: { message: 'unknown field: reasoning_effort' } }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 });
+    };
+    const text = await callOpenAI(
+      {
+        baseUrl: 'https://minijo-computing.taild4aa7e.ts.net',
+        model: DEFAULT_OPENAI_MODEL,
+        apiKey: '',
+        kind: 'coach',
+        systemText: 'sys',
+        base64Jpeg: JPEG,
+      },
+      fetchImpl,
+    );
+    expect(text).toBe('{"ok":true}');
+    expect(bodies[0]?.reasoning_effort).toBe('none');
+    expect(bodies[1]?.reasoning_effort).toBeUndefined();
+    expect(rejectsUnknownField(400, 'unknown field: reasoning_effort')).toBe(true);
+    expect(rejectsUnknownField(400, 'invalid image')).toBe(false);
+  });
+
+  it('does not retry a 400 that is not about an unknown field', async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      return new Response('invalid image', { status: 400 });
+    };
+    await expect(
+      callOpenAI(
+        {
+          baseUrl: 'https://example.com',
+          model: DEFAULT_OPENAI_MODEL,
+          apiKey: '',
+          kind: 'coach',
+          systemText: 'sys',
+          base64Jpeg: JPEG,
+        },
+        fetchImpl,
+      ),
+    ).rejects.toMatchObject({ code: 'http' });
+    expect(calls).toBe(1);
   });
 });
 
@@ -181,7 +233,7 @@ describe('vision client', () => {
       geminiCoachModel: DEFAULT_COACH_MODEL,
       geminiReviewModel: DEFAULT_REVIEW_MODEL,
       openaiBaseUrl: '',
-      openaiModel: 'qwen2.5vl:7b',
+      openaiModel: DEFAULT_OPENAI_MODEL,
       openaiApiKey: '',
       voiceEnabled: false,
       showGrid: false,

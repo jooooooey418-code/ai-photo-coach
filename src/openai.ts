@@ -1,5 +1,5 @@
 import { COACH_SCHEMA, REVIEW_SCHEMA } from './schema';
-import { COACH_USER_TEXT, REVIEW_USER_TEXT } from './config';
+import { COACH_USER_TEXT, DEFAULT_OPENAI_MODEL, REVIEW_USER_TEXT } from './config';
 import { normalizeBaseUrl } from './settings';
 import { VisionError } from './types';
 import type { GeminiKind } from './gemini';
@@ -20,34 +20,44 @@ export interface OpenAIHttpRequest {
   body: Record<string, unknown>;
 }
 
-export function buildOpenAIRequest(input: OpenAICallInput): OpenAIHttpRequest {
+/** True when a 400 is about a field this server does not accept, such as reasoning_effort. */
+export function rejectsUnknownField(status: number, body: string): boolean {
+  if (status !== 400) return false;
+  return /reasoning_effort|unknown field|unknown parameter|unrecognized|unexpected (field|parameter|property|keyword)|additional propert/i.test(
+    body,
+  );
+}
+
+export function buildOpenAIRequest(input: OpenAICallInput, includeReasoningEffort = true): OpenAIHttpRequest {
   const base = normalizeBaseUrl(input.baseUrl);
   if (!base) throw new VisionError('請先設定 OpenAI 相容的 Base URL。', 'config');
-  const model = input.model.trim() || 'qwen2.5vl:7b';
+  const model = input.model.trim() || DEFAULT_OPENAI_MODEL;
   const schema = input.kind === 'coach' ? COACH_SCHEMA : REVIEW_SCHEMA;
   const userText = `${input.kind === 'coach' ? COACH_USER_TEXT : REVIEW_USER_TEXT}\n只輸出 JSON，不要 Markdown。欄位如下：\n${JSON.stringify(schema)}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const key = input.apiKey.trim();
   if (key) headers.Authorization = `Bearer ${key}`;
   const mime = input.mimeType || 'image/jpeg';
+  const body: Record<string, unknown> = {
+    model,
+    stream: false,
+    temperature: 0.2,
+    messages: [
+      { role: 'system', content: input.systemText },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: userText },
+          { type: 'image_url', image_url: { url: `data:${mime};base64,${input.base64Jpeg}` } },
+        ],
+      },
+    ],
+  };
+  if (includeReasoningEffort) body.reasoning_effort = 'none';
   return {
     url: `${base}/v1/chat/completions`,
     headers,
-    body: {
-      model,
-      stream: false,
-      temperature: 0.2,
-      messages: [
-        { role: 'system', content: input.systemText },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: userText },
-            { type: 'image_url', image_url: { url: `data:${mime};base64,${input.base64Jpeg}` } },
-          ],
-        },
-      ],
-    },
+    body,
   };
 }
 
@@ -70,25 +80,36 @@ export function readOpenAIText(payload: unknown): string | null {
   return null;
 }
 
-export async function callOpenAI(
-  input: OpenAICallInput,
+async function postOpenAI(
+  request: OpenAIHttpRequest,
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
   signal?: AbortSignal,
-): Promise<string> {
-  const request = buildOpenAIRequest(input);
-  let response: Response;
+): Promise<{ response: Response; bodyText: string }> {
   try {
-    response = await fetchImpl(request.url, {
+    const response = await fetchImpl(request.url, {
       method: 'POST',
       headers: request.headers,
       body: JSON.stringify(request.body),
       signal,
     });
+    return { response, bodyText: await response.text() };
   } catch {
     if (signal?.aborted) throw new VisionError('等太久了，請再試一次。', 'timeout');
     throw new VisionError('網路連不上，已保留上次的構圖。', 'network');
   }
-  const bodyText = await response.text();
+}
+
+export async function callOpenAI(
+  input: OpenAICallInput,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+  signal?: AbortSignal,
+): Promise<string> {
+  let request = buildOpenAIRequest(input, true);
+  let { response, bodyText } = await postOpenAI(request, fetchImpl, signal);
+  if (rejectsUnknownField(response.status, bodyText)) {
+    request = buildOpenAIRequest(input, false);
+    ({ response, bodyText } = await postOpenAI(request, fetchImpl, signal));
+  }
   if (response.status === 429) throw new VisionError('請求太多，稍後再試。', 'rate');
   if (response.status === 401 || response.status === 403) {
     throw new VisionError('金鑰無效或這個位址拒絕連線。', 'http');
