@@ -1,0 +1,34 @@
+{
+  "name": "AI 攝影教練",
+  "short_name": "攝影教練",
+  "description": "邊拍邊學構圖的即時攝影教練",
+  "lang": "zh-Hant-TW",
+  "dir": "ltr",
+  "id": "/ai-photo-coach/",
+  "start_url": "/ai-photo-coach/",
+  "scope": "/ai-photo-coach/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070708",
+  "theme_color": "#070708",
+  "icons": [
+    {
+      "src": "/ai-photo-coach/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/ai-photo-coach/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/ai-photo-coach/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070708" />
+    <meta name="description" content="邊拍邊學構圖的即時攝影教練。美食、風景、人像。" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="攝影教練" />
+    <title>AI 攝影教練</title>
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/icon-180.png" />
+    <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <div id="stage" class="stage">
+        <video id="video" class="off" playsinline webkit-playsinline muted autoplay disablepictureinpicture></video>
+        <img id="still" class="off" alt="" />
+        <div id="grid" class="grid" hidden></div>
+        <div id="frames" class="frames"></div>
+        <div id="hint" class="hint" hidden></div>
+        <div id="loading" class="loading-bar" role="progressbar" aria-hidden="true" aria-label="分析中"></div>
+        <div id="flash" class="flash"></div>
+        <header class="topbar">
+          <div class="modes" role="tablist" aria-label="拍攝模式">
+            <button type="button" class="mode" role="tab" data-mode="food" aria-selected="true">美食</button>
+            <button type="button" class="mode" role="tab" data-mode="landscape" aria-selected="false">風景</button>
+            <button type="button" class="mode" role="tab" data-mode="portrait" aria-selected="false">人像</button>
+          </div>
+          <div class="top-actions">
+            <span id="demo-badge" class="demo-badge" hidden>示範</span>
+            <span class="spacer"></span>
+            <button type="button" id="grid-btn" class="icon-btn" aria-pressed="false" aria-label="三分格線">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16M8 4v16M16 4v16" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+            <button type="button" id="flip-btn" class="icon-btn" aria-label="切換前鏡頭與後鏡頭">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7H4v4M16 17h4v-4M5 13a7 7 0 0 0 12 3M19 11A7 7 0 0 0 7 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" id="album-btn" class="icon-btn" aria-label="從相簿選照片">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 15l3-3 2 2 3-4 2 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" id="settings-btn" class="icon-btn" aria-label="設定">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+        </header>
+        <div id="fallback" class="fallback">
+          <h1>AI 攝影教練</h1>
+          <p>邊拍邊學構圖。美食、風景、人像。</p>
+          <button type="button" id="start-camera" class="primary">開啟相機</button>
+          <button type="button" id="capture-btn" class="ghost">用手機相機拍一張</button>
+          <button type="button" id="pick-btn" class="ghost">從相簿選</button>
+          <button type="button" id="sample-btn" class="ghost">用範例畫面</button>
+          <button type="button" id="demo-btn" class="ghost">用示範模式試一次</button>
+        </div>
+        <button type="button" id="tap-play" class="primary tap-play" hidden>點一下開始相機</button>
+        <div id="ready-pill" class="ready-pill" hidden>可以拍了</div>
+        <label id="zoom-wrap" class="zoom" hidden>
+          <span>變焦</span>
+          <input id="zoom-input" type="range" min="1" max="1" step="0.1" value="1" aria-label="變焦" />
+        </label>
+        <div id="cue" class="cue" aria-live="polite">
+          <p id="cue-1" class="cue-line"></p>
+          <p id="cue-2" class="cue-line" hidden></p>
+          <p id="cue-meta" class="cue-meta"></p>
+        </div>
+      </div>
+      <footer class="controls">
+        <button type="button" id="analyze-btn" class="primary">幫我看</button>
+        <button type="button" id="shutter-btn" class="shutter" aria-label="快門"></button>
+        <button type="button" id="voice-btn" class="icon-btn voice" aria-pressed="false" aria-label="語音教練">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l4 3V7L7 10H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 9a4 4 0 0 1 0 6M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </footer>
+    </div>
+
+    <input id="file-input" type="file" accept="image/*" hidden />
+    <input id="capture-input" type="file" accept="image/*" capture="environment" hidden />
+
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+      <form id="settings-form" class="sheet" autocomplete="off">
+        <div class="sheet-head">
+          <h2 id="settings-title">設定</h2>
+          <button type="button" id="close-settings" class="ghost">關閉</button>
+        </div>
+        <fieldset class="choices">
+          <legend>分析後端</legend>
+          <label class="choice"><input type="radio" name="backend" value="gemini" /> Google Gemini</label>
+          <label class="choice"><input type="radio" name="backend" value="openai" /> OpenAI 相容／Ollama</label>
+          <label class="choice"><input type="radio" name="backend" value="demo" /> 示範模式</label>
+        </fieldset>
+        <div id="panel-gemini" class="panel">
+          <label class="field" for="gemini-key">Gemini API 金鑰</label>
+          <div class="secret">
+            <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" inputmode="text" />
+            <button type="button" id="clear-gemini" class="ghost">清除</button>
+          </div>
+          <label class="field" for="gemini-coach-model">即時教練模型</label>
+          <input id="gemini-coach-model" type="text" autocomplete="off" spellcheck="false" />
+          <label class="field" for="gemini-review-model">復盤模型</label>
+          <input id="gemini-review-model" type="text" autocomplete="off" spellcheck="false" />
+        </div>
+        <div id="panel-openai" class="panel" hidden>
+          <label class="field" for="openai-base">Base URL</label>
+          <input id="openai-base" type="url" inputmode="url" placeholder="https://your-host.ts.net" autocomplete="off" spellcheck="false" />
+          <label class="field" for="openai-model">模型</label>
+          <input id="openai-model" type="text" autocomplete="off" spellcheck="false" />
+          <label class="field" for="openai-key">API 金鑰（選填）</label>
+          <div class="secret">
+            <input id="openai-key" type="password" autocomplete="off" spellcheck="false" />
+            <button type="button" id="clear-openai" class="ghost">清除</button>
+          </div>
+          <p class="fine">GitHub Pages 是 HTTPS，Ollama 位址也要是 HTTPS，例如 Tailscale。</p>
+        </div>
+        <p id="panel-demo" class="fine" hidden>示範模式用內建範例，不送出照片、也不需要金鑰。</p>
+        <div class="row">
+          <button type="button" id="test-btn" class="primary">測試連線</button>
+        </div>
+        <p id="test-result" class="fine" aria-live="polite"></p>
+        <p class="fine">
+          金鑰只存在這台裝置的瀏覽器 localStorage，不會寫進這個網站的程式，也不會送到 GitHub。請不要把金鑰貼到聊天或截圖。免費層的 Gemini 可能把照片用來改進 Google 產品；若要避免，請改用付費方案。iPhone 的 Safari 與加入主畫面後的 App 儲存是分開的，安裝後要在 App 裡再貼一次金鑰。建議在 Google AI Studio 把金鑰的 HTTP 參照網址限制為 https://jooooooey418-code.github.io/* 。
+        </p>
+        <p class="fine">iPhone：Safari 分享 → 加入主畫面。Android：Chrome 選單 → 安裝應用程式或加到主畫面。</p>
+      </form>
+    </dialog>
+
+    <dialog id="review-dialog" aria-labelledby="review-title">
+      <div class="sheet">
+        <div class="sheet-head">
+          <h2 id="review-title">一句話復盤</h2>
+          <button type="button" id="close-review" class="ghost">關閉</button>
+        </div>
+        <img id="review-img" alt="剛拍下的照片" />
+        <p id="review-ios" class="fine" hidden>若沒有分享選單，請長按上方圖片，再點「加入照片」。</p>
+        <p id="review-line" class="review-line">正在看這張照片…</p>
+        <p id="review-high" class="chip"></p>
+        <p id="review-next" class="chip"></p>
+        <button type="button" id="save-btn" class="primary wide">儲存／分享</button>
+        <a id="download-link" class="btn ghost wide" download>下載到此裝置</a>
+        <p class="fine">存檔只有照片，不含構圖框。這是取景教練，畫質以瀏覽器相機為準。</p>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

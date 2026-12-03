@@ -1,0 +1,644 @@
+import { attachCamera } from './camera';
+import {
+  ADVICE_STALE_MS,
+  COACH_JPEG_QUALITY,
+  COACH_LONG_EDGE,
+  DEFAULT_COACH_MODEL,
+  DEFAULT_OPENAI_MODEL,
+  DEFAULT_REVIEW_MODEL,
+  FULL_JPEG_QUALITY,
+  FULL_MAX_EDGE,
+  REVIEW_JPEG_QUALITY,
+  REVIEW_LONG_EDGE,
+} from './config';
+import { dataUrlParts, jpegBlob, jpegDataUrl } from './capture';
+import { thisDeviceIsIos } from './device';
+import { friendlyVisionMessage } from './gemini';
+import { mapBox, smoothCrop } from './geometry';
+import { firstSentences, inferMove, splitCueLines } from './hint';
+import { MODE_IDLE, MODE_LABEL } from './prompts';
+import { drawSampleScene } from './sampleScene';
+import { loadSettings, saveSettings } from './settings';
+import type { BackendId, CoachAdvice, CropBox, HintDirection, ShootMode } from './types';
+import { vision } from './vision';
+import { browserSynth, createSpeechController } from './voice';
+
+const MODES: ShootMode[] = ['food', 'landscape', 'portrait'];
+
+function byId<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`缺少畫面元件`);
+  return node as T;
+}
+
+function arrow(direction: HintDirection): string {
+  if (direction === 'left') return '←';
+  if (direction === 'right') return '→';
+  if (direction === 'up' || direction === 'higher') return '↑';
+  if (direction === 'down' || direction === 'lower') return '↓';
+  if (direction === 'closer') return '+';
+  if (direction === 'farther') return '−';
+  return '2×';
+}
+
+export function startApp(): void {
+  try {
+    boot();
+  } catch {
+    document.body.textContent = '畫面沒有準備好，請重新整理。';
+  }
+}
+
+function boot(): void {
+  const stage = byId<HTMLDivElement>('stage');
+  const video = byId<HTMLVideoElement>('video');
+  const still = byId<HTMLImageElement>('still');
+  const grid = byId<HTMLDivElement>('grid');
+  const frames = byId<HTMLDivElement>('frames');
+  const hint = byId<HTMLDivElement>('hint');
+  const loading = byId<HTMLDivElement>('loading');
+  const flash = byId<HTMLDivElement>('flash');
+  const fallback = byId<HTMLDivElement>('fallback');
+  const tapPlay = byId<HTMLButtonElement>('tap-play');
+  const readyPill = byId<HTMLDivElement>('ready-pill');
+  const zoomWrap = byId<HTMLLabelElement>('zoom-wrap');
+  const zoomInput = byId<HTMLInputElement>('zoom-input');
+  const cue = byId<HTMLDivElement>('cue');
+  const cue1 = byId<HTMLParagraphElement>('cue-1');
+  const cue2 = byId<HTMLParagraphElement>('cue-2');
+  const cueMeta = byId<HTMLParagraphElement>('cue-meta');
+  const analyzeBtn = byId<HTMLButtonElement>('analyze-btn');
+  const shutter = byId<HTMLButtonElement>('shutter-btn');
+  const voiceBtn = byId<HTMLButtonElement>('voice-btn');
+  const gridBtn = byId<HTMLButtonElement>('grid-btn');
+  const flipBtn = byId<HTMLButtonElement>('flip-btn');
+  const albumBtn = byId<HTMLButtonElement>('album-btn');
+  const settingsBtn = byId<HTMLButtonElement>('settings-btn');
+  const demoBadge = byId<HTMLSpanElement>('demo-badge');
+  const fileInput = byId<HTMLInputElement>('file-input');
+  const captureInput = byId<HTMLInputElement>('capture-input');
+  const settingsDialog = byId<HTMLDialogElement>('settings-dialog');
+  const reviewDialog = byId<HTMLDialogElement>('review-dialog');
+  const toastEl = byId<HTMLDivElement>('toast');
+  const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('.mode')];
+
+  const geminiKey = byId<HTMLInputElement>('gemini-key');
+  const coachModel = byId<HTMLInputElement>('gemini-coach-model');
+  const reviewModel = byId<HTMLInputElement>('gemini-review-model');
+  const openaiBase = byId<HTMLInputElement>('openai-base');
+  const openaiModel = byId<HTMLInputElement>('openai-model');
+  const openaiKey = byId<HTMLInputElement>('openai-key');
+  const testResult = byId<HTMLParagraphElement>('test-result');
+  const reviewImg = byId<HTMLImageElement>('review-img');
+  const reviewIos = byId<HTMLParagraphElement>('review-ios');
+  const reviewLine = byId<HTMLParagraphElement>('review-line');
+  const reviewHigh = byId<HTMLParagraphElement>('review-high');
+  const reviewNext = byId<HTMLParagraphElement>('review-next');
+  const downloadLink = byId<HTMLAnchorElement>('download-link');
+
+  let settings = loadSettings();
+  let smoothBox: CropBox | null = null;
+  let lastAdvice: CoachAdvice | null = null;
+  let expired = false;
+  let wasReady = false;
+  let lastSpoken = '';
+  let staleTimer = 0;
+  let toastTimer = 0;
+  let photoFile: File | null = null;
+  let photoUrl: string | null = null;
+  let stillUrl: string | null = null;
+  let capturing = false;
+  let sourceKind: 'none' | 'camera' | 'file' | 'sample' = 'none';
+
+  const synth = browserSynth();
+  const speech = synth ? createSpeechController({ synth }) : null;
+  speech?.setEnabled(settings.voiceEnabled);
+
+  const camera = attachCamera(video, {
+    onLive: () => {
+      sourceKind = 'camera';
+      video.classList.remove('off');
+      still.classList.add('off');
+      fallback.hidden = true;
+      tapPlay.hidden = true;
+      updateZoom();
+      renderChrome();
+      renderOverlay();
+    },
+    onStopped: () => {
+      zoomWrap.hidden = true;
+    },
+    onError: (message) => {
+      video.classList.add('off');
+      fallback.hidden = false;
+      renderChrome();
+      toast(message);
+    },
+    onNeedGesture: () => {
+      tapPlay.hidden = false;
+    },
+    onHidden: () => {
+      speech?.cancel();
+    },
+  });
+
+  function toast(message: string): void {
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 3400);
+  }
+
+  function persist(): void {
+    saveSettings(settings);
+    renderChrome();
+  }
+
+  function renderChrome(): void {
+    grid.hidden = !settings.showGrid;
+    gridBtn.setAttribute('aria-pressed', settings.showGrid ? 'true' : 'false');
+    voiceBtn.setAttribute('aria-pressed', settings.voiceEnabled ? 'true' : 'false');
+    demoBadge.hidden = settings.backend !== 'demo';
+    for (const button of modeButtons) {
+      button.setAttribute('aria-selected', button.dataset.mode === settings.mode ? 'true' : 'false');
+      button.title = MODE_LABEL[(button.dataset.mode as ShootMode) || 'food'];
+    }
+    cue.hidden = !fallback.hidden;
+    if (!cue.hidden && !lastAdvice) showIdle();
+  }
+
+  function showIdle(): void {
+    cue1.textContent = MODE_IDLE[settings.mode];
+    cue2.hidden = true;
+    cue2.textContent = '';
+    cueMeta.textContent = settings.backend === 'demo' ? '示範模式' : '';
+  }
+
+  function clearAdvice(): void {
+    lastAdvice = null;
+    smoothBox = null;
+    expired = false;
+    wasReady = false;
+    lastSpoken = '';
+    window.clearTimeout(staleTimer);
+    frames.replaceChildren();
+    frames.classList.remove('stale');
+    hint.hidden = true;
+    readyPill.hidden = true;
+    shutter.classList.remove('is-ready');
+    showIdle();
+  }
+
+  function sourceOf(): { el: CanvasImageSource; w: number; h: number; mirror: boolean } | null {
+    if (!video.classList.contains('off') && video.videoWidth > 0 && video.videoHeight > 0) {
+      return { el: video, w: video.videoWidth, h: video.videoHeight, mirror: camera.facing === 'user' };
+    }
+    if (!still.classList.contains('off') && still.naturalWidth > 0 && still.naturalHeight > 0) {
+      return { el: still, w: still.naturalWidth, h: still.naturalHeight, mirror: false };
+    }
+    return null;
+  }
+
+  function renderOverlay(): void {
+    const source = sourceOf();
+    if (!lastAdvice || !source) {
+      frames.replaceChildren();
+      hint.hidden = true;
+      return;
+    }
+    const rect = mapBox(lastAdvice.cropBox, source.w, source.h, stage.clientWidth, stage.clientHeight);
+    frames.classList.toggle('stale', expired);
+    const frame = document.createElement('div');
+    frame.className = `frame${lastAdvice.ready ? ' is-ready' : ''}`;
+    frame.style.left = `${rect.left}px`;
+    frame.style.top = `${rect.top}px`;
+    frame.style.width = `${rect.width}px`;
+    frame.style.height = `${rect.height}px`;
+    for (const name of ['tl', 'tr', 'bl', 'br']) {
+      const corner = document.createElement('span');
+      corner.className = `corner ${name}`;
+      frame.append(corner);
+    }
+    const label = document.createElement('span');
+    label.textContent = lastAdvice.focalAngle || (lastAdvice.ready ? '可以拍了' : '建議構圖');
+    const minTop = 116;
+    const minLeft = 10;
+    let labelLeft = 0;
+    let labelTop = -30;
+    if (rect.left < minLeft) labelLeft = minLeft - rect.left;
+    if (rect.top < minTop) labelTop = Math.max(8, minTop - rect.top);
+    label.className = labelTop < 0 ? 'frame-label' : 'frame-label inside';
+    label.style.left = `${labelLeft}px`;
+    label.style.top = `${labelTop}px`;
+    frame.append(label);
+    frames.replaceChildren(frame);
+
+    const move = inferMove(lastAdvice.instruction, lastAdvice.focalAngle);
+    if (!move) hint.hidden = true;
+    else {
+      hint.hidden = false;
+      hint.className = `hint dir-${move.direction}${expired ? ' stale' : ''}`;
+      hint.textContent = `${arrow(move.direction)} ${move.badge}`;
+    }
+    const lines = splitCueLines(lastAdvice.instruction);
+    cue1.textContent = lines[0] ?? '';
+    cue2.textContent = lines[1] ?? '';
+    cue2.hidden = !lines[1];
+    cueMeta.textContent = `完成度 ${lastAdvice.score}`;
+    readyPill.hidden = !lastAdvice.ready || expired;
+    shutter.classList.toggle('is-ready', lastAdvice.ready && !expired);
+  }
+
+  function applyAdvice(advice: CoachAdvice): void {
+    smoothBox = smoothCrop(expired ? null : smoothBox, advice.cropBox);
+    expired = false;
+    lastAdvice = { ...advice, cropBox: smoothBox };
+    if (advice.ready && !wasReady) {
+      try {
+        navigator.vibrate?.(20);
+      } catch {
+        /* ignore */
+      }
+    }
+    wasReady = advice.ready;
+    renderOverlay();
+    window.clearTimeout(staleTimer);
+    staleTimer = window.setTimeout(() => {
+      expired = true;
+      wasReady = false;
+      renderOverlay();
+    }, ADVICE_STALE_MS);
+    if (settings.voiceEnabled && speech) {
+      const line = firstSentences(advice.instruction, 2);
+      if (line && line !== lastSpoken) {
+        lastSpoken = line;
+        speech.speak(line);
+      }
+    }
+  }
+
+  function setBusy(busy: boolean): void {
+    loading.classList.toggle('on', busy);
+    loading.setAttribute('aria-hidden', busy ? 'false' : 'true');
+    analyzeBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    analyzeBtn.textContent = busy ? '看一下…' : '幫我看';
+    analyzeBtn.disabled = busy;
+  }
+
+  function showStill(url: string): Promise<void> {
+    camera.stop();
+    if (stillUrl && stillUrl !== url) URL.revokeObjectURL(stillUrl);
+    stillUrl = url;
+    fallback.hidden = true;
+    tapPlay.hidden = true;
+    video.classList.add('off');
+    still.classList.remove('off');
+    sourceKind = 'file';
+    clearAdvice();
+    renderChrome();
+    return new Promise((resolve, reject) => {
+      still.onload = () => {
+        renderOverlay();
+        resolve();
+      };
+      still.onerror = () => reject(new Error('image'));
+      still.src = url;
+    });
+  }
+
+  async function useSample(mode: ShootMode): Promise<void> {
+    const canvas = document.createElement('canvas');
+    drawSampleScene(mode, canvas);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('sample'))), 'image/jpeg', 0.85);
+    });
+    await showStill(URL.createObjectURL(blob));
+    sourceKind = 'sample';
+  }
+
+  async function onAnalyze(): Promise<void> {
+    if (!sourceOf()) {
+      if (settings.backend === 'demo') await useSample(settings.mode);
+      else {
+        toast('請先開啟相機、選照片，或改用示範模式。');
+        fallback.hidden = false;
+        renderChrome();
+        return;
+      }
+    }
+    const source = sourceOf();
+    if (!source) return;
+    const gate = vision.peekCoach(settings);
+    if (!gate.ok) {
+      toast(gate.message);
+      return;
+    }
+    setBusy(true);
+    try {
+      const dataUrl = jpegDataUrl(source.el, source.w, source.h, COACH_LONG_EDGE, COACH_JPEG_QUALITY, source.mirror);
+      const advice = await vision.coach(settings, dataUrlParts(dataUrl).base64, settings.mode);
+      applyAdvice(advice);
+    } catch (error) {
+      toast(friendlyVisionMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openReview(file: File, url: string): void {
+    reviewImg.src = url;
+    reviewLine.textContent = '正在看這張照片…';
+    reviewHigh.textContent = '';
+    reviewNext.textContent = '';
+    const ios = thisDeviceIsIos();
+    const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+    reviewIos.hidden = !ios;
+    downloadLink.hidden = ios;
+    downloadLink.href = url;
+    downloadLink.download = file.name;
+    if (!reviewDialog.open) reviewDialog.showModal();
+    if (!canShare && ios) reviewIos.hidden = false;
+  }
+
+  async function onShutter(): Promise<void> {
+    const source = sourceOf();
+    if (!source) {
+      toast('請先開啟相機或選一張照片。');
+      fallback.hidden = false;
+      renderChrome();
+      return;
+    }
+    if (capturing) return;
+    capturing = true;
+    flash.classList.remove('on');
+    void flash.offsetWidth;
+    flash.classList.add('on');
+    try {
+      const blob = await jpegBlob(source.el, source.w, source.h, FULL_MAX_EDGE, FULL_JPEG_QUALITY, source.mirror);
+      const reviewUrl = jpegDataUrl(source.el, source.w, source.h, REVIEW_LONG_EDGE, REVIEW_JPEG_QUALITY, source.mirror);
+      const base64 = dataUrlParts(reviewUrl).base64;
+      photoFile = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      photoUrl = URL.createObjectURL(blob);
+      openReview(photoFile, photoUrl);
+      const mode = settings.mode;
+      try {
+        const review = await vision.review(settings, base64, mode);
+        reviewLine.textContent = review.oneLineReview;
+        reviewHigh.textContent = review.highlight ? `亮點 ${review.highlight}` : '';
+        reviewNext.textContent = review.nextTip ? `下次 ${review.nextTip}` : '';
+        if (settings.voiceEnabled && speech) speech.speak(firstSentences(review.oneLineReview, 1));
+      } catch (error) {
+        reviewLine.textContent = '這句復盤沒寫成，照片還在，可以先儲存。';
+        toast(friendlyVisionMessage(error));
+      }
+    } catch {
+      toast('這張沒有存起來，請再按一次快門。');
+    } finally {
+      capturing = false;
+    }
+  }
+
+  function updateZoom(): void {
+    const range = camera.zoomRange();
+    if (!range) {
+      zoomWrap.hidden = true;
+      return;
+    }
+    zoomWrap.hidden = false;
+    zoomInput.min = String(range.min);
+    zoomInput.max = String(range.max);
+    zoomInput.step = String(range.step);
+    zoomInput.value = String(range.min);
+  }
+
+  function readForm(): void {
+    const selected = document.querySelector<HTMLInputElement>('input[name="backend"]:checked');
+    settings.backend = (selected?.value as BackendId) || settings.backend;
+    settings.geminiApiKey = geminiKey.value.trim();
+    settings.geminiCoachModel = coachModel.value.trim() || DEFAULT_COACH_MODEL;
+    settings.geminiReviewModel = reviewModel.value.trim() || DEFAULT_REVIEW_MODEL;
+    settings.openaiBaseUrl = openaiBase.value.trim();
+    settings.openaiModel = openaiModel.value.trim() || DEFAULT_OPENAI_MODEL;
+    settings.openaiApiKey = openaiKey.value.trim();
+    coachModel.value = settings.geminiCoachModel;
+    reviewModel.value = settings.geminiReviewModel;
+    openaiModel.value = settings.openaiModel;
+    persist();
+    togglePanels();
+  }
+
+  function fillForm(): void {
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[name="backend"]')) {
+      input.checked = input.value === settings.backend;
+    }
+    geminiKey.value = settings.geminiApiKey;
+    coachModel.value = settings.geminiCoachModel;
+    reviewModel.value = settings.geminiReviewModel;
+    openaiBase.value = settings.openaiBaseUrl;
+    openaiModel.value = settings.openaiModel;
+    openaiKey.value = settings.openaiApiKey;
+    testResult.textContent = '';
+    togglePanels();
+  }
+
+  function togglePanels(): void {
+    byId('panel-gemini').hidden = settings.backend !== 'gemini';
+    byId('panel-openai').hidden = settings.backend !== 'openai';
+    byId('panel-demo').hidden = settings.backend !== 'demo';
+  }
+
+  byId<HTMLButtonElement>('start-camera').addEventListener('click', () => {
+    video.classList.remove('off');
+    fallback.hidden = true;
+    renderChrome();
+    camera.start(camera.facing).catch(() => {
+      video.classList.add('off');
+      fallback.hidden = false;
+      renderChrome();
+    });
+  });
+
+  tapPlay.addEventListener('click', () => {
+    camera.replay().then(() => {
+      if (!video.paused) tapPlay.hidden = true;
+    }).catch(() => undefined);
+  });
+
+  flipBtn.addEventListener('click', () => {
+    video.classList.remove('off');
+    fallback.hidden = true;
+    renderChrome();
+    camera.flip().catch(() => undefined);
+  });
+
+  albumBtn.addEventListener('click', () => fileInput.click());
+  byId<HTMLButtonElement>('pick-btn').addEventListener('click', () => fileInput.click());
+  byId<HTMLButtonElement>('capture-btn').addEventListener('click', () => captureInput.click());
+
+  const onFile = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    showStill(URL.createObjectURL(file));
+  };
+  fileInput.addEventListener('change', () => onFile(fileInput));
+  captureInput.addEventListener('change', () => onFile(captureInput));
+
+  byId<HTMLButtonElement>('sample-btn').addEventListener('click', () => {
+    useSample(settings.mode).catch(() => toast('範例畫面沒有準備好。'));
+  });
+
+  byId<HTMLButtonElement>('demo-btn').addEventListener('click', () => {
+    settings.backend = 'demo';
+    persist();
+    useSample(settings.mode)
+      .then(() => onAnalyze())
+      .catch(() => toast('示範模式沒有準備好。'));
+  });
+
+  for (const button of modeButtons) {
+    button.addEventListener('click', () => {
+      const mode = button.dataset.mode as ShootMode;
+      if (!MODES.includes(mode) || mode === settings.mode) return;
+      settings.mode = mode;
+      persist();
+      clearAdvice();
+      if (sourceKind === 'sample') {
+        useSample(mode).catch(() => toast('範例畫面沒有準備好。'));
+      }
+    });
+  }
+
+  gridBtn.addEventListener('click', () => {
+    settings.showGrid = !settings.showGrid;
+    persist();
+  });
+
+  voiceBtn.addEventListener('click', () => {
+    if (!speech) {
+      settings.voiceEnabled = false;
+      persist();
+      toast('這台瀏覽器沒有語音。');
+      return;
+    }
+    settings.voiceEnabled = !settings.voiceEnabled;
+    speech.setEnabled(settings.voiceEnabled);
+    if (settings.voiceEnabled) speech.unlock();
+    persist();
+  });
+
+  analyzeBtn.addEventListener('click', () => {
+    onAnalyze().catch(() => toast('分析失敗，請再試一次。'));
+  });
+  shutter.addEventListener('click', () => {
+    onShutter().catch(() => toast('這張沒有存起來，請再按一次快門。'));
+  });
+
+  zoomInput.addEventListener('input', () => {
+    camera.setZoom(Number(zoomInput.value)).catch(() => undefined);
+  });
+
+  settingsBtn.addEventListener('click', () => {
+    fillForm();
+    if (!settingsDialog.open) settingsDialog.showModal();
+  });
+  byId<HTMLButtonElement>('close-settings').addEventListener('click', () => settingsDialog.close());
+  settingsDialog.addEventListener('click', (event) => {
+    if (event.target === settingsDialog) settingsDialog.close();
+  });
+  byId<HTMLFormElement>('settings-form').addEventListener('submit', (event) => event.preventDefault());
+  for (const input of [geminiKey, coachModel, reviewModel, openaiBase, openaiModel, openaiKey]) {
+    input.addEventListener('change', () => readForm());
+  }
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[name="backend"]')) {
+    input.addEventListener('change', () => readForm());
+  }
+  byId<HTMLButtonElement>('clear-gemini').addEventListener('click', () => {
+    geminiKey.value = '';
+    settings.geminiApiKey = '';
+    persist();
+  });
+  byId<HTMLButtonElement>('clear-openai').addEventListener('click', () => {
+    openaiKey.value = '';
+    settings.openaiApiKey = '';
+    persist();
+  });
+  byId<HTMLButtonElement>('test-btn').addEventListener('click', () => {
+    readForm();
+    testResult.textContent = '測試中…';
+    vision.testConnection(settings).then(
+      (message) => {
+        testResult.textContent = message;
+      },
+      (error: unknown) => {
+        testResult.textContent = friendlyVisionMessage(error);
+      },
+    );
+  });
+
+  byId<HTMLButtonElement>('save-btn').addEventListener('click', () => {
+    const file = photoFile;
+    if (!file) return;
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }) && navigator.share) {
+      navigator.share({ files: [file], title: 'AI 攝影教練' }).then(
+        () => toast('已開啟分享'),
+        (error: unknown) => {
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            toast('已取消分享');
+            return;
+          }
+          if (thisDeviceIsIos()) toast('請長按圖片，再點加入照片');
+          else downloadFile(file);
+        },
+      );
+      return;
+    }
+    if (thisDeviceIsIos()) {
+      toast('請長按圖片，再點加入照片');
+      return;
+    }
+    downloadFile(file);
+  });
+
+  byId<HTMLButtonElement>('close-review').addEventListener('click', () => {
+    reviewDialog.close();
+  });
+  reviewDialog.addEventListener('close', () => {
+    reviewImg.removeAttribute('src');
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = null;
+    photoFile = null;
+  });
+  reviewDialog.addEventListener('click', (event) => {
+    if (event.target === reviewDialog) reviewDialog.close();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('input, textarea, dialog')) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      onShutter().catch(() => undefined);
+    } else if (event.key === 'a' || event.key === 'A') {
+      onAnalyze().catch(() => undefined);
+    }
+  });
+
+  new ResizeObserver(() => renderOverlay()).observe(stage);
+  video.addEventListener('resize', () => renderOverlay());
+  renderChrome();
+}
+
+function downloadFile(file: File): void {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}

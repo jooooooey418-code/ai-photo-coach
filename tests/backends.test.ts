@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_COACH_MODEL, DEFAULT_REVIEW_MODEL } from '../src/config';
+import {
+  buildGeminiRequest,
+  callGemini,
+  geminiUrl,
+  nextBackoffMs,
+  parseRetryAfter,
+  readGeminiOutcome,
+} from '../src/gemini';
+import { checkCoachGate } from '../src/gate';
+import { buildOpenAIRequest, readOpenAIText } from '../src/openai';
+import { redactSecrets } from '../src/redact';
+import { COACH_SCHEMA, REVIEW_SCHEMA, toOpenApiSchema } from '../src/schema';
+import { createVisionClient } from '../src/vision';
+
+const KEY = 'test-key-value';
+const JPEG = 'abc123base64';
+
+describe('gemini request', () => {
+  it('sends the key in a header and keeps it out of the URL', () => {
+    const request = buildGeminiRequest(
+      {
+        apiKey: KEY,
+        model: DEFAULT_COACH_MODEL,
+        kind: 'coach',
+        systemText: 'sys',
+        base64Jpeg: JPEG,
+      },
+      { schema: 'json', thinking: 'MINIMAL', mediaResolution: true },
+    );
+    expect(request.url).toBe(geminiUrl(DEFAULT_COACH_MODEL));
+    expect(request.url).not.toContain(KEY);
+    expect(request.url).not.toContain('key=');
+    expect(request.headers['x-goog-api-key']).toBe(KEY);
+    expect(request.headers.Authorization).toBeUndefined();
+    const config = request.body.generationConfig as Record<string, unknown>;
+    expect(config.responseMimeType).toBe('application/json');
+    expect(config.responseJsonSchema).toEqual(COACH_SCHEMA);
+    expect(config.thinkingConfig).toEqual({ thinkingLevel: 'MINIMAL' });
+    expect(config.mediaResolution).toBe('MEDIA_RESOLUTION_LOW');
+    expect(config.temperature).toBeUndefined();
+    expect(config.maxOutputTokens).toBe(300);
+    const parts = ((request.body.contents as { parts: Record<string, unknown>[] }[])[0]).parts;
+    expect(parts[0]).toEqual({ inlineData: { mimeType: 'image/jpeg', data: JPEG } });
+    expect(JSON.stringify(parts)).not.toContain('data:image');
+  });
+
+  it('uses the review model settings and an OpenAPI fallback without mediaResolution', () => {
+    const request = buildGeminiRequest(
+      {
+        apiKey: KEY,
+        model: DEFAULT_REVIEW_MODEL,
+        kind: 'review',
+        systemText: 'sys',
+        base64Jpeg: JPEG,
+      },
+      { schema: 'openapi', thinking: 'MINIMAL', mediaResolution: false },
+    );
+    expect(request.url).toContain(encodeURIComponent(DEFAULT_REVIEW_MODEL));
+    const config = request.body.generationConfig as Record<string, unknown>;
+    expect(config.responseSchema).toEqual(toOpenApiSchema(REVIEW_SCHEMA));
+    expect(JSON.stringify(config)).not.toContain('propertyOrdering');
+    expect(config.mediaResolution).toBeUndefined();
+    expect((config.responseSchema as { type: string }).type).toBe('OBJECT');
+  });
+
+  it('falls back after a 400 and surfaces safety blocks', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      if (bodies.length === 1) {
+        return new Response(JSON.stringify({ error: { message: 'bad schema' } }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: { parts: [{ thought: true, text: 'skip' }, { text: '{"ok":true}' }] },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+    const text = await callGemini(
+      { apiKey: KEY, model: DEFAULT_COACH_MODEL, kind: 'coach', systemText: 'sys', base64Jpeg: JPEG },
+      fetchImpl,
+    );
+    expect(text).toBe('{"ok":true}');
+    expect(bodies[1]?.generationConfig).toMatchObject({ responseSchema: expect.any(Object) });
+    expect(readGeminiOutcome({ promptFeedback: { blockReason: 'SAFETY' } }).blockReason).toBe('SAFETY');
+  });
+
+  it('parses retry-after and grows backoff', () => {
+    expect(parseRetryAfter('2', 0)).toBe(2000);
+    expect(nextBackoffMs(0)).toBe(3000);
+    expect(nextBackoffMs(3000)).toBe(6000);
+    expect(nextBackoffMs(20000)).toBe(30000);
+  });
+});
+
+describe('openai request', () => {
+  it('posts a data-url image and omits the bearer when no key is set', () => {
+    const request = buildOpenAIRequest({
+      baseUrl: 'https://host.ts.net/ollama/',
+      model: 'qwen2.5vl:7b',
+      apiKey: '',
+      kind: 'coach',
+      systemText: 'sys',
+      base64Jpeg: JPEG,
+    });
+    expect(request.url).toBe('https://host.ts.net/ollama/v1/chat/completions');
+    expect(request.headers.Authorization).toBeUndefined();
+    expect(request.body.stream).toBe(false);
+    const content = ((request.body.messages as { content: unknown }[])[1]).content as {
+      image_url: { url: string };
+    }[];
+    expect(content[1].image_url.url).toBe(`data:image/jpeg;base64,${JPEG}`);
+  });
+
+  it('adds a bearer header and reads array content', () => {
+    const request = buildOpenAIRequest({
+      baseUrl: 'https://example.com',
+      model: '',
+      apiKey: 'secret-token',
+      kind: 'review',
+      systemText: 'sys',
+      base64Jpeg: JPEG,
+    });
+    expect(request.headers.Authorization).toBe('Bearer secret-token');
+    expect(request.body.model).toBe('qwen2.5vl:7b');
+    expect(readOpenAIText({ choices: [{ message: { content: [{ type: 'text', text: '{"a":1}' }] } }] })).toBe('{"a":1}');
+  });
+});
+
+describe('coach gate', () => {
+  it('blocks overlap, backoff, and a second tap inside 2.5s', () => {
+    expect(checkCoachGate({ now: 1000, lastStartedAt: 0, inflight: true, backoffUntil: 0 }).ok).toBe(false);
+    const backed = checkCoachGate({ now: 1000, lastStartedAt: 0, inflight: false, backoffUntil: 4000 });
+    expect(backed.ok).toBe(false);
+    if (!backed.ok) expect(backed.reason).toBe('backoff');
+    const throttled = checkCoachGate({ now: 3000, lastStartedAt: 2000, inflight: false, backoffUntil: 0 });
+    expect(throttled.ok).toBe(false);
+    expect(checkCoachGate({ now: 5000, lastStartedAt: 2000, inflight: false, backoffUntil: 0 }).ok).toBe(true);
+  });
+});
+
+describe('vision client', () => {
+  it('throttles a second Gemini call and lets demo mode repeat', async () => {
+    let now = 10_000;
+    const payload = {
+      candidates: [
+        {
+          finishReason: 'STOP',
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  cropBox: [0.2, 0.2, 0.5, 0.5],
+                  instruction: '往左半步',
+                  focalAngle: '1x',
+                  readyToShoot: false,
+                  score: 40,
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const client = createVisionClient({
+      now: () => now,
+      sleep: async () => undefined,
+      fetchImpl: async () => new Response(JSON.stringify(payload), { status: 200 }),
+    });
+    const gemini = {
+      backend: 'gemini' as const,
+      geminiApiKey: KEY,
+      geminiCoachModel: DEFAULT_COACH_MODEL,
+      geminiReviewModel: DEFAULT_REVIEW_MODEL,
+      openaiBaseUrl: '',
+      openaiModel: 'qwen2.5vl:7b',
+      openaiApiKey: '',
+      voiceEnabled: false,
+      showGrid: false,
+      mode: 'food' as const,
+    };
+    expect((await client.coach(gemini, JPEG, 'food')).instruction).toBe('往左半步');
+    await expect(client.coach(gemini, JPEG, 'food')).rejects.toMatchObject({ code: 'throttle' });
+    now += 3000;
+    expect((await client.coach(gemini, JPEG, 'food')).score).toBe(40);
+    const demo = { ...gemini, backend: 'demo' as const, geminiApiKey: '' };
+    const again = await client.coach(demo, JPEG, 'landscape');
+    expect(again.ready).toBe(true);
+    expect(redactSecrets(`key=${KEY} Bearer ${KEY}`, [KEY])).not.toContain(KEY);
+  });
+});
