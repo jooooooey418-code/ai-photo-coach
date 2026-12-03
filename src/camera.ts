@@ -1,5 +1,6 @@
 import { CAMERA_WATCHDOG_MS } from './config';
 import { shouldRestartCamera } from './watchdog';
+import { findUltraWideDeviceId } from './zoom';
 
 export type Facing = 'user' | 'environment';
 
@@ -36,6 +37,8 @@ export function attachCamera(
 ) {
   let stream: MediaStream | null = null;
   let facing: Facing = 'environment';
+  let overrideDeviceId: string | null = null;
+  let primaryDeviceId: string | null = null;
   let want = false;
   let startedAt = 0;
   let lastAdvanceAt = 0;
@@ -67,6 +70,15 @@ export function attachCamera(
   }
 
   function constraintsFor(mode: Facing): MediaStreamConstraints[] {
+    if (overrideDeviceId) {
+      return [
+        {
+          audio: false,
+          video: { deviceId: { exact: overrideDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        },
+        { audio: false, video: { deviceId: { exact: overrideDeviceId } } },
+      ];
+    }
     return [
       {
         audio: false,
@@ -110,7 +122,11 @@ export function attachCamera(
     }
     stream = opened;
     const track = stream.getVideoTracks()[0];
-    if (track) bindTrack(track);
+    if (track) {
+      bindTrack(track);
+      const currentId = track.getSettings?.().deviceId;
+      if (!overrideDeviceId && currentId) primaryDeviceId = currentId;
+    }
     video.muted = true;
     video.playsInline = true;
     video.autoplay = true;
@@ -199,6 +215,7 @@ export function attachCamera(
     },
     async flip() {
       facing = facing === 'environment' ? 'user' : 'environment';
+      overrideDeviceId = null;
       want = true;
       try {
         await open();
@@ -234,6 +251,27 @@ export function attachCamera(
       const track = stream?.getVideoTracks()[0];
       if (!track) return;
       await track.applyConstraints({ advanced: [{ zoom: value }] } as unknown as MediaTrackConstraints);
+    },
+    usingOverride() {
+      return overrideDeviceId != null;
+    },
+    async useDevice(deviceId: string | null) {
+      overrideDeviceId = deviceId;
+      want = true;
+      await open();
+    },
+    async findUltraWide() {
+      if (!navigator.mediaDevices?.enumerateDevices) return null;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const id = findUltraWideDeviceId(
+          devices.map((device) => ({ kind: device.kind, deviceId: device.deviceId, label: device.label })),
+        );
+        if (!id || id === primaryDeviceId) return null;
+        return id;
+      } catch {
+        return null;
+      }
     },
   };
 }
