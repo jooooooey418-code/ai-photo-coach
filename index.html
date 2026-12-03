@@ -26,12 +26,17 @@
           <rect class="track" x="1.5" y="1.5" width="97" height="97" pathLength="100"></rect>
           <rect class="beam" x="1.5" y="1.5" width="97" height="97" pathLength="100"></rect>
         </svg>
+        <div id="frame-mask" class="frame-mask" aria-hidden="true"><div class="frame-window"></div></div>
         <div id="flash" class="flash"></div>
         <header class="topbar">
           <div class="modes" role="tablist" aria-label="拍攝模式">
             <button type="button" class="mode" role="tab" data-mode="food" aria-selected="true">美食</button>
             <button type="button" class="mode" role="tab" data-mode="landscape" aria-selected="false">風景</button>
             <button type="button" class="mode" role="tab" data-mode="portrait" aria-selected="false">人像</button>
+          </div>
+          <div class="ratio-toggle" role="group" aria-label="輸出比例">
+            <button type="button" id="ratio-four" aria-pressed="true">4:5</button>
+            <button type="button" id="ratio-full" aria-pressed="false">滿版</button>
           </div>
           <div class="top-actions">
             <span id="demo-badge" class="demo-badge" hidden>示範</span>
@@ -159,13 +164,34 @@
           <h2 id="review-title">一句話復盤</h2>
         </div>
         <img id="review-img" alt="剛拍下的照片" />
+        <div id="look-row" class="look-row" role="group" aria-label="即時風格"></div>
         <p id="review-ios" class="fine" hidden>若沒有分享選單，請長按上方圖片，再點「加入照片」。</p>
         <p id="review-line" class="review-line">正在看這張照片…</p>
         <p id="review-high" class="chip"></p>
         <p id="review-next" class="chip"></p>
         <button type="button" id="save-btn" class="primary wide">儲存／分享</button>
+        <button type="button" id="master-open" class="ghost wide">✨ 分享給小喬修大師版</button>
+        <button type="button" id="retake-btn" class="ghost wide">再拍一張</button>
         <a id="download-link" class="btn ghost wide" download>下載到此裝置</a>
         <p class="fine">存檔只有照片，不含構圖框。這是取景教練，畫質以瀏覽器相機為準。</p>
+      </div>
+    </dialog>
+
+    <dialog id="master-dialog" aria-labelledby="master-title">
+      <div class="sheet sheet-settings">
+        <div class="sheet-head">
+          <button type="button" id="close-master" class="ghost">關閉</button>
+          <h2 id="master-title">小喬修大師版</h2>
+        </div>
+        <div class="sheet-scroll">
+          <p class="fine">選擇大師風格（可複選）</p>
+          <div id="master-styles" class="master-styles"></div>
+          <label class="choice"><input id="master-declutter" type="checkbox" checked /> 自動清雜物／路人</label>
+          <label class="choice"><input id="master-reframe" type="checkbox" checked /> 重新精裁構圖</label>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="master-send" class="primary wide">傳給小喬（選了 2 種風格）</button>
+        </div>
       </div>
     </dialog>
 
