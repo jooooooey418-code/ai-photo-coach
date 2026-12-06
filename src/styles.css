@@ -181,7 +181,7 @@ button {
 }
 .hint.dir-down, .hint.dir-lower, .hint.dir-closer, .hint.dir-farther, .hint.dir-zoom {
   left: 50%;
-  bottom: calc(var(--dock-clearance, 12px) + 56px);
+  bottom: calc(56px + max(var(--dock-clearance, 0px), env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
 }
 
@@ -386,7 +386,10 @@ button {
   justify-content: safe center;
   gap: 10px;
   overflow: auto;
-  padding: calc(var(--top-clearance, 108px) + 12px + env(safe-area-inset-top)) 20px 16px;
+  padding:
+    calc(var(--top-clearance, 108px) + 12px + env(safe-area-inset-top))
+    20px
+    calc(16px + env(safe-area-inset-bottom));
   text-align: center;
   background: rgba(7, 7, 8, 0.78);
 }
@@ -442,7 +445,7 @@ button {
 .zoom-readout {
   flex: none;
   min-width: 64px;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 10px;
   border-radius: 999px;
   background: rgba(8, 12, 16, 0.72);
@@ -461,7 +464,11 @@ button {
 }
 
 .zoom-apply {
-  min-height: 44px;
+  position: absolute;
+  left: 8px;
+  bottom: calc(100% + 6px);
+  z-index: 3;
+  min-height: 48px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(34, 211, 238, 0.8);
@@ -469,6 +476,7 @@ button {
   color: #cffafe;
   font-size: 14px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .zoom-presets {
@@ -481,7 +489,7 @@ button {
 .zoom-presets button {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 2px;
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -518,7 +526,7 @@ button {
 .cue {
   left: auto;
   right: calc(12px + var(--side-clearance, 0px) + env(safe-area-inset-right));
-  bottom: calc(8px + var(--dock-clearance, 0px));
+  bottom: calc(8px + max(var(--dock-clearance, 0px), env(safe-area-inset-bottom, 0px)));
   z-index: 5;
   width: max-content;
   max-width: min(420px, calc(100% - 24px - var(--side-clearance, 0px) - var(--left-clearance, 0px)));
@@ -560,6 +568,7 @@ button {
 .app:not(.is-live) .controls { display: none; }
 
 .dock {
+  position: relative;
   width: min(100%, 440px);
   display: flex;
   flex-direction: column;
@@ -931,10 +940,21 @@ input[type="text"], input[type="password"], input[type="url"] {
   .zoom-bar { flex-wrap: wrap; }
   .zoom-readout { order: -1; margin-left: auto; }
   .zoom-presets { flex: 1 1 100%; }
+  .zoom-apply {
+    top: 8px;
+    bottom: auto;
+    left: 8px;
+  }
 
   .shoot-row { flex-wrap: wrap; }
   .safety { flex: 1 1 150px; }
   .shoot-slot { margin-left: auto; }
+}
+
+@media (orientation: portrait) {
+  .app.has-suggestion .cue {
+    max-width: min(420px, calc(100% - 140px - var(--side-clearance, 0px) - var(--left-clearance, 0px)));
+  }
 }
 
 @media (display-mode: standalone) {

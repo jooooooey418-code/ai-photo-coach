@@ -153,7 +153,6 @@ function boot(): void {
   let frameMode: FrameMode = 'four';
   let toolsOpen = true;
   let zoomFineOpen = false;
-  let zoomApplyWasVisible = false;
   let originalCanvas: HTMLCanvasElement | null = null;
   let originalBlob: Blob | null = null;
   let activeLook: LookId = 'original';
@@ -661,9 +660,8 @@ function boot(): void {
     zoomReadout.classList.toggle('is-live', zoomDragging);
     const suggestion = adviceZoom();
     const canApply = suggestion != null && Math.abs(suggestion - zoomValue) > 0.05;
-    if (canApply && !zoomApplyWasVisible) zoomFineOpen = true;
-    zoomApplyWasVisible = canApply;
     zoomApply.hidden = !canApply;
+    app.classList.toggle('has-suggestion', canApply);
     renderZoomFine();
     if (suggestion != null) zoomApply.textContent = `套用 ${formatZoom(suggestion)}`;
     if (!zoomPresets.childElementCount) {
