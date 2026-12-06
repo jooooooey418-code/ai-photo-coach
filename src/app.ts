@@ -34,6 +34,7 @@ import { loadSettings, saveSettings } from './settings';
 import type { BackendId, CoachAdvice, CropBox, HintDirection, ShootMode } from './types';
 import { vision } from './vision';
 import { browserSynth, createSpeechController } from './voice';
+import { bindViewport } from './viewport';
 
 const MODES: ShootMode[] = ['food', 'landscape', 'portrait'];
 
@@ -73,7 +74,14 @@ function boot(): void {
   const fallback = byId<HTMLDivElement>('fallback');
   const tapPlay = byId<HTMLButtonElement>('tap-play');
   const readyPill = byId<HTMLDivElement>('ready-pill');
-  const zoomReadout = byId<HTMLSpanElement>('zoom-readout');
+  const app = byId<HTMLDivElement>('app');
+  const topbar = byId<HTMLElement>('topbar');
+  const controls = byId<HTMLElement>('controls');
+  const toolsToggle = byId<HTMLButtonElement>('tools-toggle');
+  const toolsPanel = byId<HTMLDivElement>('tools-panel');
+  const toolsSummary = byId<HTMLSpanElement>('tools-summary');
+  const zoomFine = byId<HTMLDivElement>('zoom-fine');
+  const zoomReadout = byId<HTMLButtonElement>('zoom-readout');
   const zoomApply = byId<HTMLButtonElement>('zoom-apply');
   const zoomPresets = byId<HTMLDivElement>('zoom-presets');
   const zoomInput = byId<HTMLInputElement>('zoom-input');
@@ -143,6 +151,9 @@ function boot(): void {
   let zoomDragging = false;
   let applyingZoom = false;
   let frameMode: FrameMode = 'four';
+  let toolsOpen = true;
+  let zoomFineOpen = false;
+  let zoomApplyWasVisible = false;
   let originalCanvas: HTMLCanvasElement | null = null;
   let originalBlob: Blob | null = null;
   let activeLook: LookId = 'original';
@@ -204,12 +215,47 @@ function boot(): void {
     gridBtn.setAttribute('aria-pressed', settings.showGrid ? 'true' : 'false');
     voiceBtn.setAttribute('aria-pressed', settings.voiceEnabled ? 'true' : 'false');
     demoBadge.hidden = settings.backend !== 'demo';
+    const selected = modeButtons.find((button) => button.dataset.mode === settings.mode);
     for (const button of modeButtons) {
-      button.setAttribute('aria-selected', button.dataset.mode === settings.mode ? 'true' : 'false');
+      button.setAttribute('aria-selected', button === selected ? 'true' : 'false');
       button.title = MODE_LABEL[(button.dataset.mode as ShootMode) || 'food'];
     }
+    toolsSummary.textContent = selected?.textContent?.trim() || MODE_LABEL[settings.mode];
+    app.classList.toggle('is-live', fallback.hidden);
     cue.hidden = !fallback.hidden;
     if (!cue.hidden && !lastAdvice) showIdle();
+    renderTools();
+    syncChromeLayout();
+  }
+
+  function renderTools(): void {
+    toolsPanel.hidden = !toolsOpen;
+    toolsSummary.hidden = toolsOpen;
+    topbar.classList.toggle('is-compact', !toolsOpen);
+    toolsToggle.setAttribute('aria-expanded', toolsOpen ? 'true' : 'false');
+    toolsToggle.setAttribute('aria-label', toolsOpen ? '收合上方工具' : '展開上方工具');
+  }
+
+  function renderZoomFine(): void {
+    zoomFine.hidden = !zoomFineOpen;
+    const label = formatZoom(zoomValue);
+    zoomReadout.setAttribute('aria-expanded', zoomFineOpen ? 'true' : 'false');
+    zoomReadout.setAttribute('aria-label', `目前 ${label}，點一下${zoomFineOpen ? '收合' : '展開'}細調變焦`);
+  }
+
+  function syncChromeLayout(): void {
+    const stageRect = stage.getBoundingClientRect();
+    const dock = controls.getBoundingClientRect();
+    const top = topbar.getBoundingClientRect();
+    const dockHidden = !app.classList.contains('is-live') || dock.width < 1 || dock.height < 1;
+    const topIsSide = top.height > stageRect.height * 0.65 && top.width < stageRect.width * 0.55;
+    const dockIsSide = !dockHidden && dock.height > stageRect.height * 0.65 && dock.left > stageRect.left + stageRect.width * 0.4;
+    const bottomClear = !dockHidden && !dockIsSide ? Math.max(0, stageRect.bottom - dock.top) : 0;
+    const sideClear = dockIsSide ? Math.max(0, stageRect.right - dock.left) : 0;
+    stage.style.setProperty('--dock-clearance', `${Math.ceil(bottomClear)}px`);
+    stage.style.setProperty('--side-clearance', `${Math.ceil(sideClear)}px`);
+    stage.style.setProperty('--left-clearance', `${Math.ceil(topIsSide ? top.width : 0)}px`);
+    stage.style.setProperty('--top-clearance', `${Math.ceil(topIsSide ? 0 : Math.max(0, top.bottom - stageRect.top))}px`);
   }
 
   function showIdle(): void {
@@ -252,6 +298,7 @@ function boot(): void {
   }
 
   function renderOverlay(): void {
+    syncChromeLayout();
     layoutGuides();
     const source = sourceOf();
     if (!lastAdvice || !source) {
@@ -278,8 +325,11 @@ function boot(): void {
     }
     const label = document.createElement('span');
     label.textContent = lastAdvice.focalAngle || (lastAdvice.ready ? '可以拍了' : '建議構圖');
-    const minTop = 116;
-    const minLeft = 10;
+    const stageRect = stage.getBoundingClientRect();
+    const topRect = topbar.getBoundingClientRect();
+    const topIsSide = topRect.height > stageRect.height * 0.65 && topRect.width < stageRect.width * 0.55;
+    const minTop = topIsSide ? 10 : Math.max(8, topRect.bottom - stageRect.top + 6);
+    const minLeft = topIsSide ? topRect.width + 8 : 10;
     let labelLeft = 0;
     let labelTop = -30;
     if (rect.left < minLeft) labelLeft = minLeft - rect.left;
@@ -611,7 +661,10 @@ function boot(): void {
     zoomReadout.classList.toggle('is-live', zoomDragging);
     const suggestion = adviceZoom();
     const canApply = suggestion != null && Math.abs(suggestion - zoomValue) > 0.05;
+    if (canApply && !zoomApplyWasVisible) zoomFineOpen = true;
+    zoomApplyWasVisible = canApply;
     zoomApply.hidden = !canApply;
+    renderZoomFine();
     if (suggestion != null) zoomApply.textContent = `套用 ${formatZoom(suggestion)}`;
     if (!zoomPresets.childElementCount) {
       for (const level of ZOOM_PRESETS) {
@@ -974,6 +1027,16 @@ function boot(): void {
 
   new ResizeObserver(() => renderOverlay()).observe(stage);
   video.addEventListener('resize', () => renderOverlay());
+  toolsToggle.addEventListener('click', () => {
+    toolsOpen = !toolsOpen;
+    renderTools();
+    syncChromeLayout();
+  });
+  zoomReadout.addEventListener('click', () => {
+    zoomFineOpen = !zoomFineOpen;
+    renderZoomFine();
+    syncChromeLayout();
+  });
   ratioFour.addEventListener('click', () => {
     if (frameMode === 'four') return;
     frameMode = 'four';
@@ -1017,6 +1080,9 @@ function boot(): void {
   renderSafety();
   renderZoomUi();
   renderChrome();
+  bindViewport(document.documentElement, window, () => {
+    renderOverlay();
+  });
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
