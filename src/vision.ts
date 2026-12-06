@@ -1,12 +1,13 @@
-import { DEFAULT_COACH_MODEL, DEFAULT_REVIEW_MODEL } from './config';
+import { COACH_TIMEOUT_MS, DEFAULT_COACH_MODEL, DEFAULT_REVIEW_MODEL, PLACE_TIMEOUT_MS, REVIEW_TIMEOUT_MS } from './config';
 import { callGemini, type FetchLike } from './gemini';
 import { nextBackoffMs } from './gemini';
 import { checkCoachGate } from './gate';
-import { mockCoach, mockReview } from './mock';
+import { mockCoach, mockPlace, mockReview } from './mock';
 import { callOpenAI } from './openai';
-import { parseCoachResponse, parseReviewResponse } from './parse';
-import { buildCoachSystemPrompt, buildReviewSystemPrompt } from './prompts';
-import { VisionError, type CoachAdvice, type ReviewAdvice, type Settings, type ShootMode } from './types';
+import { parseCoachResponse, parsePlaceResponse, parseReviewResponse } from './parse';
+import { buildCoachSystemPrompt, buildPlaceSystemPrompt, buildReviewSystemPrompt } from './prompts';
+import { VisionError, type CoachAdvice, type PlaceAdvice, type ReviewAdvice, type Settings, type ShootMode } from './types';
+import type { GeminiKind } from './gemini';
 
 export interface VisionDeps {
   fetchImpl?: FetchLike;
@@ -17,6 +18,7 @@ export interface VisionDeps {
 interface Runtime {
   inflightCoach: boolean;
   inflightReview: boolean;
+  inflightPlace: boolean;
   lastCoachAt: number;
   backoffUntil: number;
   backoffMs: number;
@@ -47,6 +49,7 @@ export function createVisionClient(deps: VisionDeps = {}) {
   const runtime: Runtime = {
     inflightCoach: false,
     inflightReview: false,
+    inflightPlace: false,
     lastCoachAt: 0,
     backoffUntil: 0,
     backoffMs: 0,
@@ -63,28 +66,36 @@ export function createVisionClient(deps: VisionDeps = {}) {
     runtime.backoffUntil = 0;
   }
 
-  async function generate(settings: Settings, kind: 'coach' | 'review', base64: string, mode: ShootMode, signal: AbortSignal): Promise<string> {
+  function systemFor(kind: GeminiKind, mode: ShootMode): string {
+    if (kind === 'coach') return buildCoachSystemPrompt(mode);
+    if (kind === 'place') return buildPlaceSystemPrompt();
+    return buildReviewSystemPrompt(mode);
+  }
+
+  async function generate(settings: Settings, kind: GeminiKind, base64: string, mode: ShootMode, signal: AbortSignal): Promise<string> {
     if (settings.backend === 'gemini') {
       return callGemini(
         {
           apiKey: settings.geminiApiKey,
           model: kind === 'coach' ? settings.geminiCoachModel || DEFAULT_COACH_MODEL : settings.geminiReviewModel || DEFAULT_REVIEW_MODEL,
           kind,
-          systemText: kind === 'coach' ? buildCoachSystemPrompt(mode) : buildReviewSystemPrompt(mode),
+          systemText: systemFor(kind, mode),
           base64Jpeg: base64,
         },
         fetchImpl,
         signal,
       );
     }
+    // Every photo read on the OpenAI-compatible path (小智) asks for per-request thinking.
     return callOpenAI(
       {
         baseUrl: settings.openaiBaseUrl,
         model: settings.openaiModel,
         apiKey: settings.openaiApiKey,
         kind,
-        systemText: kind === 'coach' ? buildCoachSystemPrompt(mode) : buildReviewSystemPrompt(mode),
+        systemText: systemFor(kind, mode),
         base64Jpeg: base64,
+        think: true,
       },
       fetchImpl,
       signal,
@@ -107,7 +118,7 @@ export function createVisionClient(deps: VisionDeps = {}) {
       runtime.inflightCoach = true;
       runtime.lastCoachAt = now();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
+      const timer = setTimeout(() => controller.abort(), COACH_TIMEOUT_MS);
       try {
         if (settings.backend === 'demo') {
           await sleep(420, controller.signal);
@@ -140,7 +151,7 @@ export function createVisionClient(deps: VisionDeps = {}) {
       }
       runtime.inflightReview = true;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
+      const timer = setTimeout(() => controller.abort(), REVIEW_TIMEOUT_MS);
       try {
         if (settings.backend === 'demo') {
           await sleep(380, controller.signal);
@@ -153,10 +164,46 @@ export function createVisionClient(deps: VisionDeps = {}) {
         return advice;
       } catch (error) {
         if (error instanceof VisionError && error.code === 'rate') noteRateLimit(error.retryInMs);
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          throw new VisionError('等太久了，請再試一次。', 'timeout');
+        }
         throw error;
       } finally {
         clearTimeout(timer);
         runtime.inflightReview = false;
+      }
+    },
+
+    /** 「這張照片在哪」：guess where a photo was taken. Same backend as review; 小智 thinks on this request. */
+    async place(settings: Settings, base64: string): Promise<PlaceAdvice> {
+      if (runtime.inflightPlace) throw new VisionError('還在看這張照片在哪。', 'busy');
+      if (settings.backend !== 'demo' && now() < runtime.backoffUntil) {
+        const retryInMs = runtime.backoffUntil - now();
+        const seconds = Math.max(1, Math.ceil(retryInMs / 1000));
+        throw new VisionError(`請求太多，${seconds} 秒後再試。`, 'rate', retryInMs);
+      }
+      runtime.inflightPlace = true;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), PLACE_TIMEOUT_MS);
+      try {
+        if (settings.backend === 'demo') {
+          await sleep(380, controller.signal);
+          return mockPlace();
+        }
+        const text = await generate(settings, 'place', base64, settings.mode, controller.signal);
+        const advice = parsePlaceResponse(text);
+        if (!advice) throw new VisionError('這次看不出地點，回應讀不起來。', 'badresponse');
+        noteSuccess();
+        return advice;
+      } catch (error) {
+        if (error instanceof VisionError && error.code === 'rate') noteRateLimit(error.retryInMs);
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          throw new VisionError('等太久了，請再試一次。', 'timeout');
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        runtime.inflightPlace = false;
       }
     },
 
