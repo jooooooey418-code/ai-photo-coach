@@ -1,9 +1,21 @@
-import { COACH_USER_TEXT, GEMINI_ORIGIN, REVIEW_USER_TEXT } from './config';
+import { COACH_USER_TEXT, GEMINI_ORIGIN, PLACE_USER_TEXT, REVIEW_USER_TEXT } from './config';
 import { clipError, redactSecrets } from './redact';
-import { COACH_SCHEMA, REVIEW_SCHEMA, toOpenApiSchema, type JsonSchema } from './schema';
+import { COACH_SCHEMA, PLACE_SCHEMA, REVIEW_SCHEMA, toOpenApiSchema, type JsonSchema } from './schema';
 import { VisionError, type VisionCode } from './types';
 
-export type GeminiKind = 'coach' | 'review';
+export type GeminiKind = 'coach' | 'review' | 'place';
+
+export function schemaFor(kind: GeminiKind): JsonSchema {
+  if (kind === 'coach') return COACH_SCHEMA;
+  if (kind === 'place') return PLACE_SCHEMA;
+  return REVIEW_SCHEMA;
+}
+
+export function userTextFor(kind: GeminiKind): string {
+  if (kind === 'coach') return COACH_USER_TEXT;
+  if (kind === 'place') return PLACE_USER_TEXT;
+  return REVIEW_USER_TEXT;
+}
 export type SchemaMode = 'json' | 'openapi' | 'none';
 export type ThinkingMode = 'MINIMAL' | 'LOW' | 'none';
 
@@ -63,7 +75,7 @@ export function buildGeminiRequest(input: GeminiCallInput, attempt: GeminiAttemp
   if (url.includes(key) || /[?&]key=/.test(url)) {
     throw new VisionError('金鑰不能放在網址裡。', 'config');
   }
-  const schema = input.kind === 'coach' ? COACH_SCHEMA : REVIEW_SCHEMA;
+  const schema = schemaFor(input.kind);
   const userText = schemaPrompt(input.kind, schema, attempt.schema === 'none');
   const generationConfig: Record<string, unknown> = {
     responseMimeType: 'application/json',
@@ -100,7 +112,7 @@ export function buildGeminiRequest(input: GeminiCallInput, attempt: GeminiAttemp
 }
 
 function schemaPrompt(kind: GeminiKind, schema: JsonSchema, include: boolean): string {
-  const base = kind === 'coach' ? COACH_USER_TEXT : REVIEW_USER_TEXT;
+  const base = userTextFor(kind);
   if (!include) return base;
   return `${base}\n只輸出 JSON，符合這個 schema：\n${JSON.stringify(schema)}`;
 }
