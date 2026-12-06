@@ -141,13 +141,13 @@ button {
 .frame-label {
   position: absolute;
   left: 0;
-  top: -30px;
+  top: -36px;
   max-width: 92vw;
   padding: 4px 8px;
   border-radius: 999px;
   background: rgba(12, 12, 14, 0.82);
   color: #f0d7a2;
-  font-size: 12px;
+  font-size: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -160,13 +160,13 @@ button {
   z-index: 3;
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 999px;
   background: rgba(12, 12, 14, 0.8);
   border: 1px solid rgba(230, 177, 90, 0.55);
   color: #f0d7a2;
-  font-size: 14px;
+  font-size: 20px;
   pointer-events: none;
   transition: opacity 0.6s ease;
 }
@@ -181,7 +181,7 @@ button {
 }
 .hint.dir-down, .hint.dir-lower, .hint.dir-closer, .hint.dir-farther, .hint.dir-zoom {
   left: 50%;
-  bottom: calc(56px + max(var(--dock-clearance, 0px), env(safe-area-inset-bottom, 0px)));
+  bottom: calc(128px + max(var(--dock-clearance, 0px), env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
 }
 
@@ -263,6 +263,7 @@ button {
   background: rgba(12, 12, 14, 0.55);
   border: 1px solid var(--line);
   backdrop-filter: blur(12px);
+  font-size: 20px;
   font-weight: 700;
 }
 
@@ -302,6 +303,7 @@ button {
   border: 1px solid var(--line);
   background: rgba(12, 12, 14, 0.55);
   backdrop-filter: blur(12px);
+  font-size: 20px;
 }
 
 .ratio-toggle button[aria-pressed="true"] {
@@ -323,6 +325,7 @@ button {
   min-width: 0;
   min-height: 44px;
   padding: 0 8px;
+  font-size: 20px;
   white-space: nowrap;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -368,13 +371,13 @@ button {
 }
 
 .demo-badge {
-  min-height: 28px;
+  min-height: 36px;
   padding: 4px 8px;
   border-radius: 999px;
   background: rgba(12, 12, 14, 0.88);
   color: #f0d7a2;
   border: 1px solid rgba(230, 177, 90, 0.85);
-  font-size: 12px;
+  font-size: 20px;
 }
 
 .fallback {
@@ -425,6 +428,7 @@ button {
   background: rgba(18, 58, 40, 0.88);
   color: #d9ffe8;
   border: 1px solid rgba(142, 224, 176, 0.8);
+  font-size: 20px;
   pointer-events: none;
 }
 
@@ -451,7 +455,7 @@ button {
   background: rgba(8, 12, 16, 0.72);
   border: 1px solid rgba(34, 211, 238, 0.7);
   color: #ecfeff;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -465,16 +469,17 @@ button {
 
 .zoom-apply {
   position: absolute;
-  left: 8px;
-  bottom: calc(100% + 6px);
-  z-index: 3;
+  right: 8px;
+  left: auto;
+  bottom: calc(100% + 8px);
+  z-index: 6;
   min-height: 48px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(34, 211, 238, 0.8);
   background: rgba(8, 47, 73, 0.92);
   color: #cffafe;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -494,7 +499,7 @@ button {
   border-radius: 12px;
   border: 1px solid var(--line);
   background: rgba(12, 12, 14, 0.55);
-  font-size: 13px;
+  font-size: 20px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -540,13 +545,13 @@ button {
 
 .cue p { margin: 0; }
 .cue-line {
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: 0.01em;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
 }
-.cue-meta { margin-top: 4px; color: var(--muted); font-size: 13px; font-weight: 650; }
+.cue-meta { margin-top: 4px; color: var(--muted); font-size: 20px; font-weight: 650; }
 .cue-meta:empty { display: none; }
 
 .controls {
@@ -605,13 +610,14 @@ button {
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 12px 4px 4px;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
   background: rgba(16, 20, 26, 0.82);
   border: 1px solid rgba(16, 185, 129, 0.85);
   color: #d1fae5;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 20px;
+  line-height: 1.1;
 }
 
 .safety-label {
@@ -631,7 +637,7 @@ button {
 
 .safety.is-unlocked {
   flex-direction: row-reverse;
-  padding: 4px 4px 4px 14px;
+  padding: 2px 2px 2px 8px;
   border-color: rgba(251, 113, 133, 0.95);
   color: #ffe4e6;
 }
@@ -653,13 +659,14 @@ button {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0;
 }
 
-.action-icon { font-size: 12px; line-height: 1; }
+.action-icon { font-size: 20px; line-height: 1; }
+.action-label { font-size: 20px; line-height: 1.05; }
 
 #analyze-btn {
   background: linear-gradient(180deg, #22d3ee 0%, #06b6d4 42%, #10b981 100%);
@@ -701,7 +708,7 @@ button {
   border: 5px solid #fb7185;
   background: #fff;
   color: #9f1239;
-  font-size: 16px;
+  font-size: 20px;
   box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.45);
 }
 
@@ -944,6 +951,7 @@ input[type="text"], input[type="password"], input[type="url"] {
     top: 8px;
     bottom: auto;
     left: 8px;
+    right: auto;
   }
 
   .shoot-row { flex-wrap: wrap; }
@@ -953,7 +961,8 @@ input[type="text"], input[type="password"], input[type="url"] {
 
 @media (orientation: portrait) {
   .app.has-suggestion .cue {
-    max-width: min(420px, calc(100% - 140px - var(--side-clearance, 0px) - var(--left-clearance, 0px)));
+    right: calc(148px + var(--side-clearance, 0px) + env(safe-area-inset-right));
+    max-width: min(420px, calc(100% - 168px - var(--side-clearance, 0px) - var(--left-clearance, 0px)));
   }
 }
 
