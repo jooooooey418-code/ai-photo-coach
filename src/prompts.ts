@@ -63,3 +63,15 @@ export function buildCoachSystemPrompt(mode: ShootMode): string {
 export function buildReviewSystemPrompt(mode: ShootMode): string {
   return REVIEW_PREFIX.replace('{模式}', MODE_LABEL[mode]);
 }
+
+export const PLACE_PROMPT = `你是看照片找地點的助手，用繁體中文（台灣）。使用者剛拍了這張照片（附圖），想知道可能是在哪裡拍的。
+規則：
+1. 只根據畫面裡真的看得到的線索判斷：招牌或路牌文字、地標、建築樣式、植物、車輛與車牌、語言、地形與天際線。
+2. place 由大到小寫（國家或城市 → 區域 → 地點名稱）；不確定到地點名稱，就只寫到你有把握的層級。
+3. 沒有可靠線索時 place 寫「看不出來」、confidence 寫 low，不要編造。
+4. clues 最多 3 條，每條 20 字內，寫你實際看到的東西。
+5. 只輸出符合 schema 的 JSON，不要多餘文字。`;
+
+export function buildPlaceSystemPrompt(): string {
+  return PLACE_PROMPT;
+}

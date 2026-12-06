@@ -36,6 +36,16 @@ export interface ReviewAdvice {
   nextTip: string;
 }
 
+export type PlaceConfidence = 'high' | 'medium' | 'low';
+
+export interface PlaceAdvice {
+  /** Best guess in 繁體中文, e.g.「台北市松山區 饒河街觀光夜市」. 「看不出來」 when there is no real clue. */
+  place: string;
+  confidence: PlaceConfidence;
+  /** Up to three visible clues the guess is based on. */
+  clues: string[];
+}
+
 export interface Settings {
   backend: BackendId;
   geminiApiKey: string;
