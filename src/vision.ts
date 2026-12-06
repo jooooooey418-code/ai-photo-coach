@@ -1,4 +1,4 @@
-import { COACH_TIMEOUT_MS, DEFAULT_COACH_MODEL, DEFAULT_REVIEW_MODEL, PLACE_TIMEOUT_MS, REVIEW_TIMEOUT_MS } from './config';
+import { DEFAULT_COACH_MODEL, DEFAULT_REVIEW_MODEL, PLACE_TIMEOUT_MS, REVIEW_TIMEOUT_MS } from './config';
 import { callGemini, type FetchLike } from './gemini';
 import { nextBackoffMs } from './gemini';
 import { checkCoachGate } from './gate';
@@ -86,7 +86,7 @@ export function createVisionClient(deps: VisionDeps = {}) {
         signal,
       );
     }
-    // Every photo read on the OpenAI-compatible path (小智) asks for per-request thinking.
+    // Joey 2026-12-06 方案 1：構圖建議跟 main 一樣不開思考；復盤與「這張照片在哪」開思考。
     return callOpenAI(
       {
         baseUrl: settings.openaiBaseUrl,
@@ -95,7 +95,7 @@ export function createVisionClient(deps: VisionDeps = {}) {
         kind,
         systemText: systemFor(kind, mode),
         base64Jpeg: base64,
-        think: true,
+        think: kind === 'review' || kind === 'place',
       },
       fetchImpl,
       signal,
@@ -118,7 +118,7 @@ export function createVisionClient(deps: VisionDeps = {}) {
       runtime.inflightCoach = true;
       runtime.lastCoachAt = now();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), COACH_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), 25000);
       try {
         if (settings.backend === 'demo') {
           await sleep(420, controller.signal);

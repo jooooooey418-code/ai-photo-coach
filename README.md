@@ -50,8 +50,10 @@ iPhone 的 Safari 與「加入主畫面」後的 App 儲存空間是分開的，
 - Base URL 預設：`https://minijo-computing.taild4aa7e.ts.net`（可改）
 - 模型預設：`orcarouter/Qwen3.8-27B-Uncensored:q8_0`（可改）
 - 呼叫 `{baseUrl}/v1/chat/completions`，圖片是 base64 `image_url`。
-- 每一次讀照片（構圖建議、一句話復盤、這張照片在哪）都帶 `think: true` 與 `max_tokens: 4096`，不帶 `reasoning_effort`：小智（工廠轉接層）會為這一次請求開思考，思考內容放在 `reasoning_content`，App 只讀 `content`，也會濾掉殘留的 `<think>…</think>`。若伺服器回 HTTP 400 表示不認得這些欄位，會拿掉 `think`／`reasoning_effort` 再送一次（保留 `max_tokens`）。
+- 構圖建議的 OpenAI 請求與 main 相同：帶 `reasoning_effort: "none"`，不帶 `think`，不另設 `max_tokens`，逾時 25 秒（Joey 2026-12-06 方案 1）。
+- 一句話復盤與「這張照片在哪」帶 `think: true` 與 `max_tokens: 4096`，不帶 `reasoning_effort`：小智（工廠轉接層）會為這一次請求開思考。思考內容放在 `reasoning_content`，App 只讀 `content`，也會濾掉殘留的 `<think>…</think>`。復盤逾時 45 秒，在哪逾時 60 秒。若伺服器回 HTTP 400 表示不認得這些欄位，會拿掉 `think`／`reasoning_effort` 再送一次（保留 `max_tokens`）。
 - 「設定 → 測試連線」只送 8×8 測試圖，不開思考（仍帶 `reasoning_effort: "none"`）。
+- Service Worker 快取名稱維持 `ai-photo-coach-shell-v1`（與 main 相同，不升版）。
 - API 金鑰可留空。GitHub Pages 是 HTTPS，所以位址也要是 HTTPS
 
 ### 示範模式

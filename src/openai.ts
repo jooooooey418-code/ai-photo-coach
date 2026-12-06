@@ -13,9 +13,9 @@ export interface OpenAICallInput {
   base64Jpeg: string;
   mimeType?: string;
   /**
-   * Per-request thinking for 小智 (Qwen4 via the factory gateway). Every photo read sets this to true
-   * (Joey 2026-12-06: 所有讀圖都開思考). Sends `think: true` + `max_tokens`, and no `reasoning_effort`,
-   * because the gateway turns `reasoning_effort: "none"` into thinking off.
+   * Per-request thinking for 小智 (Qwen4 via the factory gateway). 復盤與「這張照片在哪」設為 true
+   *（Joey 2026-12-06 方案 1：構圖建議不開思考，請求與 main 相同）。true 時送 `think: true` + `max_tokens`，
+   * 不送 `reasoning_effort`，因為閘道會把 `reasoning_effort: "none"` 轉成關閉思考。
    */
   think?: boolean;
 }

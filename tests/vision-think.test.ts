@@ -29,7 +29,7 @@ function reply(content: string, reasoning = '') {
   );
 }
 
-describe('小智 per-request thinking on every photo read', () => {
+describe('小智 per-request thinking（方案 1：構圖建議不開，復盤／在哪開）', () => {
   it('think=true sends think and max_tokens, and never reasoning_effort', () => {
     const request = buildOpenAIRequest({
       baseUrl: 'https://host.ts.net',
@@ -61,7 +61,7 @@ describe('小智 per-request thinking on every photo read', () => {
     expect(request.body.max_tokens).toBeUndefined();
   });
 
-  it('coach, review and place all send think:true through the vision client', async () => {
+  it('coach request matches main: reasoning_effort none, no think, no max_tokens', async () => {
     const bodies: Record<string, unknown>[] = [];
     const client = createVisionClient({
       now: () => 100000 + bodies.length * 5000,
@@ -71,7 +71,7 @@ describe('小智 per-request thinking on every photo read', () => {
         bodies.push(body);
         const user = JSON.stringify(body.messages);
         if (user.includes('構圖建議')) {
-          return reply('{"cropBox":[0.1,0.1,0.8,0.8],"instruction":"手機轉正。","focalAngle":"1x 平視","readyToShoot":false,"score":60}', '先看地平線…');
+          return reply('{"cropBox":[0.1,0.1,0.8,0.8],"instruction":"手機轉正。","focalAngle":"1x 平視","readyToShoot":false,"score":60}');
         }
         if (user.includes('在哪裡拍')) return reply('{"place":"台北市信義區 台北101周邊","confidence":"high","clues":["台北101"]}', '想一下…');
         return reply('{"oneLineReview":"天空很乾淨，下次地平線放低。","highlight":"天空乾淨","nextTip":"地平線放低"}');
@@ -81,10 +81,14 @@ describe('小智 per-request thinking on every photo read', () => {
     await client.review(OPENAI_SETTINGS, JPEG, 'landscape');
     const place = await client.place(OPENAI_SETTINGS, JPEG);
     expect(bodies).toHaveLength(3);
-    for (const body of bodies) {
-      expect(body.think).toBe(true);
-      expect(body.max_tokens).toBe(OPENAI_THINK_MAX_TOKENS);
-      expect(body.reasoning_effort).toBeUndefined();
+    const [coach, review, placeBody] = bodies;
+    expect(coach?.think).toBeUndefined();
+    expect(coach?.max_tokens).toBeUndefined();
+    expect(coach?.reasoning_effort).toBe('none');
+    for (const body of [review, placeBody]) {
+      expect(body?.think).toBe(true);
+      expect(body?.max_tokens).toBe(OPENAI_THINK_MAX_TOKENS);
+      expect(body?.reasoning_effort).toBeUndefined();
     }
     expect(place).toEqual({ place: '台北市信義區 台北101周邊', confidence: 'high', clues: ['台北101'] });
   });

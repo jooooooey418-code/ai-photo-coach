@@ -14,8 +14,9 @@ export const REVIEW_JPEG_QUALITY = 0.8;
 export const FULL_JPEG_QUALITY = 0.92;
 export const FULL_MAX_EDGE = 3840;
 
-/** 小智 (OpenAI-compatible) reads every photo with per-request thinking; leave room for thinking + the JSON answer. */
+/** 小智 (OpenAI-compatible) 復盤／在哪 開思考時的 max_tokens；構圖建議不開思考、也不帶這個上限（跟 main 一樣）。 */
 export const OPENAI_THINK_MAX_TOKENS = 4096;
+/** 構圖建議逾時，與 main 相同（vision.coach 使用字面 25000，此常數供對照與測試）。 */
 export const COACH_TIMEOUT_MS = 25000;
 export const REVIEW_TIMEOUT_MS = 45000;
 export const PLACE_TIMEOUT_MS = 60000;
