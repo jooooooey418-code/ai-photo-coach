@@ -31,8 +31,10 @@ import { firstSentences, inferMove, splitCueLines } from './hint';
 import { MODE_IDLE, MODE_LABEL } from './prompts';
 import { drawSampleScene } from './sampleScene';
 import { loadSettings, saveSettings } from './settings';
-import type { BackendId, CoachAdvice, CropBox, HintDirection, ShootMode } from './types';
+import type { BackendId, CoachAdvice, CropBox, HintDirection, PlaceConfidence, ShootMode } from './types';
 import { vision } from './vision';
+
+const PLACE_CONFIDENCE_LABEL: Record<PlaceConfidence, string> = { high: '很有把握', medium: '有點把握', low: '沒什麼把握' };
 import { browserSynth, createSpeechController } from './voice';
 import { bindViewport } from './viewport';
 
@@ -128,6 +130,12 @@ function boot(): void {
   const reviewLine = byId<HTMLParagraphElement>('review-line');
   const reviewHigh = byId<HTMLParagraphElement>('review-high');
   const reviewNext = byId<HTMLParagraphElement>('review-next');
+  const placeBtn = byId<HTMLButtonElement>('place-btn');
+  const placeLine = byId<HTMLParagraphElement>('place-line');
+  const placeClues = byId<HTMLParagraphElement>('place-clues');
+  /** Review-size JPEG (base64) of the photo in the review sheet; reused by「這張照片在哪」. */
+  let reviewBase64: string | null = null;
+  let placeRun = 0;
   const downloadLink = byId<HTMLAnchorElement>('download-link');
 
   let settings = loadSettings();
@@ -477,6 +485,7 @@ function boot(): void {
     reviewLine.textContent = '正在看這張照片…';
     reviewHigh.textContent = '';
     reviewNext.textContent = '';
+    resetPlace();
     paintLooks();
     const ios = thisDeviceIsIos();
     const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
@@ -486,6 +495,47 @@ function boot(): void {
     downloadLink.download = file.name;
     if (!reviewDialog.open) reviewDialog.showModal();
     if (!canShare && ios) reviewIos.hidden = false;
+  }
+
+  function resetPlace(): void {
+    placeRun += 1;
+    placeBtn.disabled = false;
+    placeBtn.textContent = '📍 這張照片在哪？';
+    placeLine.hidden = true;
+    placeLine.textContent = '';
+    placeClues.hidden = true;
+    placeClues.textContent = '';
+  }
+
+  async function askPlace(): Promise<void> {
+    if (!reviewBase64) {
+      toast('先拍一張照片。');
+      return;
+    }
+    const run = ++placeRun;
+    const started = Date.now();
+    placeBtn.disabled = true;
+    placeBtn.textContent = '正在想這張在哪…';
+    placeLine.hidden = false;
+    placeLine.textContent = '正在看招牌、地標和建築…';
+    placeClues.hidden = true;
+    try {
+      const place = await vision.place(settings, reviewBase64);
+      if (run !== placeRun) return;
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      placeLine.textContent = `可能在：${place.place}（${PLACE_CONFIDENCE_LABEL[place.confidence]}）`;
+      placeClues.textContent = place.clues.length ? `線索：${place.clues.join('、')}（${seconds} 秒）` : `（${seconds} 秒）`;
+      placeClues.hidden = false;
+    } catch (error) {
+      if (run !== placeRun) return;
+      placeLine.textContent = '這次看不出地點。';
+      toast(friendlyVisionMessage(error));
+    } finally {
+      if (run === placeRun) {
+        placeBtn.disabled = false;
+        placeBtn.textContent = '📍 再看一次在哪';
+      }
+    }
   }
 
   function paintLooks(): void {
@@ -614,6 +664,7 @@ function boot(): void {
         frameMode,
       );
       const base64 = dataUrlParts(reviewUrl).base64;
+      reviewBase64 = base64;
       photoFile = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = URL.createObjectURL(blob);
@@ -1005,6 +1056,11 @@ function boot(): void {
     if (photoUrl) URL.revokeObjectURL(photoUrl);
     photoUrl = null;
     photoFile = null;
+    reviewBase64 = null;
+    resetPlace();
+  });
+  placeBtn.addEventListener('click', () => {
+    void askPlace();
   });
   reviewDialog.addEventListener('click', (event) => {
     if (event.target === reviewDialog) reviewDialog.close();

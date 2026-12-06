@@ -53,6 +53,25 @@ export const REVIEW_SCHEMA: JsonSchema = {
   propertyOrdering: ['oneLineReview', 'highlight', 'nextTip'],
 };
 
+export const PLACE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    place: {
+      type: 'string',
+      description: '最可能的拍攝地點，繁體中文（台灣），由大到小，例如「台北市松山區 饒河街觀光夜市」；完全沒有線索就寫「看不出來」。',
+    },
+    confidence: { type: 'string', description: '把握程度，只能是 high、medium、low 其中之一。' },
+    clues: {
+      type: 'array',
+      description: '畫面中真的看得到的線索，最多 3 條，每條 20 字內（招牌文字、地標、建築、語言、車牌樣式等）。',
+      items: { type: 'string' },
+      maxItems: 3,
+    },
+  },
+  required: ['place', 'confidence', 'clues'],
+  propertyOrdering: ['place', 'confidence', 'clues'],
+};
+
 const TYPE_MAP: Record<string, string> = {
   object: 'OBJECT',
   string: 'STRING',

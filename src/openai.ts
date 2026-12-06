@@ -1,9 +1,8 @@
-import { COACH_SCHEMA, REVIEW_SCHEMA } from './schema';
-import { COACH_USER_TEXT, DEFAULT_OPENAI_MODEL, REVIEW_USER_TEXT } from './config';
+import { DEFAULT_OPENAI_MODEL, OPENAI_THINK_MAX_TOKENS } from './config';
 import { clipError, redactSecrets } from './redact';
 import { normalizeBaseUrl } from './settings';
 import { VisionError } from './types';
-import type { GeminiKind } from './gemini';
+import { schemaFor, userTextFor, type GeminiKind } from './gemini';
 
 export interface OpenAICallInput {
   baseUrl: string;
@@ -13,6 +12,12 @@ export interface OpenAICallInput {
   systemText: string;
   base64Jpeg: string;
   mimeType?: string;
+  /**
+   * Per-request thinking for 小智 (Qwen4 via the factory gateway). 復盤與「這張照片在哪」設為 true
+   *（Joey 2026-12-06 方案 1：構圖建議不開思考，請求與 main 相同）。true 時送 `think: true` + `max_tokens`，
+   * 不送 `reasoning_effort`，因為閘道會把 `reasoning_effort: "none"` 轉成關閉思考。
+   */
+  think?: boolean;
 }
 
 export interface OpenAIHttpRequest {
@@ -21,7 +26,7 @@ export interface OpenAIHttpRequest {
   body: Record<string, unknown>;
 }
 
-/** True when a 400 is about a field this server does not accept, such as reasoning_effort. */
+/** True when a 400 is about a field this server does not accept, such as reasoning_effort or think. */
 export function rejectsUnknownField(status: number, body: string): boolean {
   if (status !== 400) return false;
   return /reasoning_effort|unknown field|unknown parameter|unrecognized|unexpected (field|parameter|property|keyword)|additional propert/i.test(
@@ -29,12 +34,16 @@ export function rejectsUnknownField(status: number, body: string): boolean {
   );
 }
 
-export function buildOpenAIRequest(input: OpenAICallInput, includeReasoningEffort = true): OpenAIHttpRequest {
+/**
+ * includeExtras=false is the retry for servers that reject non-standard fields: it drops
+ * `reasoning_effort` and `think` but keeps `max_tokens`.
+ */
+export function buildOpenAIRequest(input: OpenAICallInput, includeExtras = true): OpenAIHttpRequest {
   const base = normalizeBaseUrl(input.baseUrl);
   if (!base) throw new VisionError('請先設定 OpenAI 相容的 Base URL。', 'config');
   const model = input.model.trim() || DEFAULT_OPENAI_MODEL;
-  const schema = input.kind === 'coach' ? COACH_SCHEMA : REVIEW_SCHEMA;
-  const userText = `${input.kind === 'coach' ? COACH_USER_TEXT : REVIEW_USER_TEXT}\n只輸出 JSON，不要 Markdown。欄位如下：\n${JSON.stringify(schema)}`;
+  const schema = schemaFor(input.kind);
+  const userText = `${userTextFor(input.kind)}\n只輸出 JSON，不要 Markdown。欄位如下：\n${JSON.stringify(schema)}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const key = input.apiKey.trim();
   if (key) headers.Authorization = `Bearer ${key}`;
@@ -54,7 +63,12 @@ export function buildOpenAIRequest(input: OpenAICallInput, includeReasoningEffor
       },
     ],
   };
-  if (includeReasoningEffort) body.reasoning_effort = 'none';
+  if (input.think === true) {
+    body.max_tokens = OPENAI_THINK_MAX_TOKENS;
+    if (includeExtras) body.think = true;
+  } else if (includeExtras) {
+    body.reasoning_effort = 'none';
+  }
   return {
     url: `${base}/v1/chat/completions`,
     headers,
@@ -85,12 +99,20 @@ function openAIHttpError(status: number, body: string, secret: string): VisionEr
   return new VisionError(detail ? `${base} ${detail}` : base, 'http');
 }
 
+/** Answer text only: drops any <think>…</think> block a server might leave inside content (reasoning_content is never read). */
+export function stripThinking(text: string): string {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^[\s\S]*?<\/think>/i, '')
+    .trim();
+}
+
 export function readOpenAIText(payload: unknown): string | null {
   const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const choices = Array.isArray(record.choices) ? record.choices : [];
   const message = (choices[0] as Record<string, unknown> | undefined)?.message as Record<string, unknown> | undefined;
   const content = message?.content;
-  if (typeof content === 'string' && content.trim()) return content;
+  if (typeof content === 'string' && stripThinking(content)) return stripThinking(content);
   if (Array.isArray(content)) {
     const texts = content
       .map((part) => {
@@ -99,7 +121,8 @@ export function readOpenAIText(payload: unknown): string | null {
         return typeof item.text === 'string' ? item.text : '';
       })
       .filter(Boolean);
-    if (texts.length) return texts.join('\n');
+    const joined = stripThinking(texts.join('\n'));
+    if (joined) return joined;
   }
   return null;
 }

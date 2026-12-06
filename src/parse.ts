@@ -1,6 +1,6 @@
 import { READY_SCORE } from './config';
 import { clampCropBox, normalizeScale } from './geometry';
-import type { CoachAdvice, CropBox, ReviewAdvice } from './types';
+import type { CoachAdvice, CropBox, PlaceAdvice, PlaceConfidence, ReviewAdvice } from './types';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -18,8 +18,49 @@ export function extractJsonValue(raw: string): unknown {
     return JSON.parse(text);
   } catch {
     const repaired = text.replace(/,\s*([}\]])/g, '$1');
-    return JSON.parse(repaired);
+    try {
+      return JSON.parse(repaired);
+    } catch {
+      return JSON.parse(repairBrackets(repaired));
+    }
   }
+}
+
+/**
+ * Last-resort fix for small models that close brackets in the wrong order, e.g. `["a","b"}]}` (seen from 小智 on
+ * 「這張照片在哪」): outside strings, a closer that does not match the innermost opener is dropped, and any openers
+ * left at the end are closed.
+ */
+export function repairBrackets(text: string): string {
+  const stack: string[] = [];
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === '{' || ch === '[') {
+      stack.push(ch === '{' ? '}' : ']');
+      out += ch;
+    } else if (ch === '}' || ch === ']') {
+      if (stack[stack.length - 1] === ch) {
+        stack.pop();
+        out += ch;
+      }
+    } else {
+      out += ch;
+    }
+  }
+  while (stack.length) out += stack.pop();
+  return out;
 }
 
 function unwrap(value: unknown): unknown {
@@ -161,6 +202,37 @@ export function parseReviewResponse(input: unknown): ReviewAdvice | null {
       highlight: Array.from(highlight).slice(0, 12).join(''),
       nextTip: Array.from(nextTip).slice(0, 15).join(''),
     };
+  } catch {
+    return null;
+  }
+}
+
+const CONFIDENCE: Record<string, PlaceConfidence> = {
+  high: 'high',
+  medium: 'medium',
+  mid: 'medium',
+  low: 'low',
+  高: 'high',
+  中: 'medium',
+  低: 'low',
+};
+
+export function parsePlaceResponse(input: unknown): PlaceAdvice | null {
+  try {
+    const value = typeof input === 'string' ? extractJsonValue(input) : input;
+    const record = asRecord(unwrap(value));
+    if (!record) return null;
+    const place = textField(record, ['place', 'location', 'where', 'answer']);
+    if (!place) return null;
+    const rawConfidence = String(record.confidence ?? record.certainty ?? '').trim().toLowerCase();
+    const confidence = CONFIDENCE[rawConfidence] ?? 'low';
+    const rawClues = Array.isArray(record.clues) ? record.clues : Array.isArray(record.evidence) ? record.evidence : [];
+    const clues = rawClues
+      .map((clue) => (typeof clue === 'string' ? clue.trim() : ''))
+      .filter(Boolean)
+      .slice(0, 3)
+      .map((clue) => Array.from(clue).slice(0, 24).join(''));
+    return { place: Array.from(place.trim()).slice(0, 40).join(''), confidence, clues };
   } catch {
     return null;
   }

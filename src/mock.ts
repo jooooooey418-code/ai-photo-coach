@@ -1,4 +1,4 @@
-import type { CoachAdvice, ReviewAdvice, ShootMode } from './types';
+import type { CoachAdvice, PlaceAdvice, ReviewAdvice, ShootMode } from './types';
 
 const COACH: Record<ShootMode, CoachAdvice> = {
   food: {
@@ -51,4 +51,8 @@ export function mockCoach(mode: ShootMode): CoachAdvice {
 
 export function mockReview(mode: ShootMode): ReviewAdvice {
   return { ...REVIEW[mode] };
+}
+
+export function mockPlace(): PlaceAdvice {
+  return { place: '示範：台北市 街頭', confidence: 'low', clues: ['示範模式，沒有真的看照片'] };
 }

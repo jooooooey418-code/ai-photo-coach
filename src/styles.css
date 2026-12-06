@@ -808,6 +808,7 @@ input[type="text"], input[type="password"], input[type="url"] {
 .fine { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .review-line { font-size: 18px; line-height: 1.45; }
 .chip:empty { display: none; }
+.place-line { font-size: 17px; line-height: 1.45; margin: 4px 0 0; }
 .chip {
   margin: 6px 0;
   color: #f0d7a2;
