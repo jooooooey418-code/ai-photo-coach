@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_COACH_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_REVIEW_MODEL, OPENAI_THINK_MAX_TOKENS } from '../src/config';
 import { buildGeminiRequest } from '../src/gemini';
 import { buildOpenAIRequest, callOpenAI, readOpenAIText, rejectsUnknownField, stripThinking } from '../src/openai';
-import { parsePlaceResponse } from '../src/parse';
+import { parsePlaceResponse, repairBrackets } from '../src/parse';
 import { buildPlaceSystemPrompt } from '../src/prompts';
 import { PLACE_SCHEMA } from '../src/schema';
 import { createVisionClient } from '../src/vision';
@@ -140,6 +140,18 @@ describe('「這張照片在哪」', () => {
     ).toEqual({ place: '台北市松山區 饒河街觀光夜市', confidence: 'medium', clues: ['牌樓寫饒河街', '夜市攤販', '中文招牌'] });
     expect(parsePlaceResponse('{"place":"看不出來","confidence":"???","clues":[]}')).toEqual({ place: '看不出來', confidence: 'low', clues: [] });
     expect(parsePlaceResponse('{"confidence":"high"}')).toBeNull();
+  });
+
+  it('repairs brackets closed in the wrong order (real 小智 reply on Pixel 9, 2026-12-06)', () => {
+    const real =
+      '{"place":"台北市松山區 饒河街觀光夜市","confidence":"high","clues":["牌樓寫「饒河街觀光夜市」","繁體中文招牌「藍世界牛仔世界」","夜間牌樓燈飾與人群擁擠"}]}';
+    expect(parsePlaceResponse(real)).toEqual({
+      place: '台北市松山區 饒河街觀光夜市',
+      confidence: 'high',
+      clues: ['牌樓寫「饒河街觀光夜市」', '繁體中文招牌「藍世界牛仔世界」', '夜間牌樓燈飾與人群擁擠'],
+    });
+    expect(repairBrackets('{"a":["x}","y"}]}')).toBe('{"a":["x}","y"]}');
+    expect(repairBrackets('{"a":[1,2')).toBe('{"a":[1,2]}');
   });
 
   it('prompt forbids guessing without clues and the schema requires place/confidence/clues', () => {
