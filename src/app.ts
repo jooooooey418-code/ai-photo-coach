@@ -14,7 +14,14 @@ import {
   REVIEW_LONG_EDGE,
 } from './config';
 import { captureCanvas, dataUrlParts, jpegDataUrl } from './capture';
-import { mapBoxIntoFrame, viewfinderFrameRect, type FrameMode } from './frame';
+import { levelIndicatorRect, mapBoxIntoFrame, viewfinderFrameRect, type FrameMode } from './frame';
+import { horizonLineTransform, isHorizonLevel, smoothAngle } from './level';
+import {
+  attachLevelSensor,
+  browserLevelHost,
+  orientationPermissionNeeded,
+  type OrientationPermission,
+} from './levelSensor';
 import { LOOKS, renderLookCanvas, type LookId } from './filters';
 import {
   DEFAULT_MASTER_STYLES,
@@ -69,6 +76,8 @@ function boot(): void {
   const video = byId<HTMLVideoElement>('video');
   const still = byId<HTMLImageElement>('still');
   const grid = byId<HTMLDivElement>('grid');
+  const level = byId<HTMLDivElement>('level');
+  const levelLine = level.querySelector<HTMLSpanElement>('.level-line');
   const frames = byId<HTMLDivElement>('frames');
   const hint = byId<HTMLDivElement>('hint');
   const loading = byId<HTMLDivElement>('loading');
@@ -98,6 +107,7 @@ function boot(): void {
   const safetyText = byId<HTMLSpanElement>('safety-label');
   const voiceBtn = byId<HTMLButtonElement>('voice-btn');
   const gridBtn = byId<HTMLButtonElement>('grid-btn');
+  const levelBtn = byId<HTMLButtonElement>('level-btn');
   const flipBtn = byId<HTMLButtonElement>('flip-btn');
   const albumBtn = byId<HTMLButtonElement>('album-btn');
   const settingsBtn = byId<HTMLButtonElement>('settings-btn');
@@ -166,6 +176,9 @@ function boot(): void {
   let activeLook: LookId = 'original';
   const selectedStyles = new Set<string>(DEFAULT_MASTER_STYLES);
   let sourceKind: 'none' | 'camera' | 'file' | 'sample' = 'none';
+  let smoothedRoll: number | null = null;
+  let levelUsable = false;
+  let levelHinted = false;
 
   const synth = browserSynth();
   const speech = synth ? createSpeechController({ synth }) : null;
@@ -217,9 +230,22 @@ function boot(): void {
     renderChrome();
   }
 
+  function cameraLive(): boolean {
+    return sourceKind === 'camera' && fallback.hidden && !video.classList.contains('off');
+  }
+
+  function renderLevel(): void {
+    const show = settings.showLevel && cameraLive() && levelUsable;
+    level.hidden = !show;
+    level.classList.toggle('is-level', show && smoothedRoll != null && isHorizonLevel(smoothedRoll));
+    if (levelLine && smoothedRoll != null) levelLine.style.transform = horizonLineTransform(smoothedRoll);
+    levelBtn.setAttribute('aria-pressed', settings.showLevel ? 'true' : 'false');
+  }
+
   function renderChrome(): void {
     grid.hidden = !settings.showGrid;
     gridBtn.setAttribute('aria-pressed', settings.showGrid ? 'true' : 'false');
+    renderLevel();
     voiceBtn.setAttribute('aria-pressed', settings.voiceEnabled ? 'true' : 'false');
     demoBadge.hidden = settings.backend !== 'demo';
     const selected = modeButtons.find((button) => button.dataset.mode === settings.mode);
@@ -302,11 +328,16 @@ function boot(): void {
     grid.style.top = `${rect.top}px`;
     grid.style.width = `${rect.width}px`;
     grid.style.height = `${rect.height}px`;
+    const indicator = levelIndicatorRect(rect);
+    level.style.width = `${indicator.width}px`;
+    level.style.left = `${indicator.left}px`;
+    level.style.top = `${indicator.top + indicator.height / 2}px`;
   }
 
   function renderOverlay(): void {
     syncChromeLayout();
     layoutGuides();
+    renderLevel();
     const source = sourceOf();
     if (!lastAdvice || !source) {
       frames.replaceChildren();
@@ -852,6 +883,7 @@ function boot(): void {
     video.classList.remove('off');
     fallback.hidden = true;
     renderChrome();
+    void enableLevelFromGesture(false);
     camera.start(camera.facing).catch(() => {
       video.classList.add('off');
       fallback.hidden = false;
@@ -860,6 +892,7 @@ function boot(): void {
   });
 
   tapPlay.addEventListener('click', () => {
+    void enableLevelFromGesture(false);
     camera.replay().then(() => {
       if (!video.paused) tapPlay.hidden = true;
     }).catch(() => undefined);
@@ -910,9 +943,66 @@ function boot(): void {
     });
   }
 
+  const levelSensor = attachLevelSensor(browserLevelHost(), {
+    onReading: (reading) => {
+      if (!reading.usable) {
+        levelUsable = false;
+        smoothedRoll = null;
+        renderLevel();
+        return;
+      }
+      levelUsable = true;
+      smoothedRoll = smoothAngle(smoothedRoll, reading.roll);
+      renderLevel();
+    },
+    onUnavailable: () => {
+      levelUsable = false;
+      smoothedRoll = null;
+      renderLevel();
+    },
+  });
+
+  function hintLevelPermission(permission: OrientationPermission): void {
+    if (permission === 'denied') {
+      toast('沒有動作感應權限，水平線無法使用。');
+      return;
+    }
+    if (permission === 'prompt' || (permission !== 'granted' && permission !== 'unsupported')) {
+      toast('請再點一次「水平線」，允許動作感應。');
+    }
+  }
+
+  async function enableLevelFromGesture(announce: boolean): Promise<void> {
+    if (!settings.showLevel) {
+      levelSensor.stop();
+      levelUsable = false;
+      smoothedRoll = null;
+      renderLevel();
+      return;
+    }
+    const permission = await levelSensor.enableFromGesture();
+    if (permission === 'granted' || permission === 'unsupported') {
+      renderLevel();
+      return;
+    }
+    levelUsable = false;
+    smoothedRoll = null;
+    renderLevel();
+    if (!levelHinted || announce) {
+      levelHinted = true;
+      hintLevelPermission(permission);
+    }
+  }
+
   gridBtn.addEventListener('click', () => {
     settings.showGrid = !settings.showGrid;
     persist();
+  });
+
+  levelBtn.addEventListener('click', () => {
+    settings.showLevel = !settings.showLevel;
+    persist();
+    void enableLevelFromGesture(true);
   });
 
   voiceBtn.addEventListener('click', () => {
@@ -1134,6 +1224,18 @@ function boot(): void {
   renderSafety();
   renderZoomUi();
   renderChrome();
+  if (settings.showLevel && !orientationPermissionNeeded()) {
+    void enableLevelFromGesture(false);
+  }
+  window.addEventListener('pagehide', () => {
+    levelSensor.stop();
+    levelUsable = false;
+    smoothedRoll = null;
+    renderLevel();
+  });
+  window.addEventListener('pageshow', () => {
+    if (settings.showLevel && !orientationPermissionNeeded()) void enableLevelFromGesture(false);
+  });
   bindViewport(document.documentElement, window, () => {
     renderOverlay();
   });

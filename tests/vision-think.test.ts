@@ -19,6 +19,7 @@ const OPENAI_SETTINGS = {
   openaiApiKey: '',
   voiceEnabled: false,
   showGrid: false,
+  showLevel: true,
   mode: 'landscape' as const,
 };
 

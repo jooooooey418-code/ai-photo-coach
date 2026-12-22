@@ -23,6 +23,18 @@ export function viewfinderFrameRect(viewportW: number, viewportH: number, mode: 
   };
 }
 
+/** Center a compact horizon indicator inside the active capture frame. */
+export function levelIndicatorRect(frame: PixelRect): PixelRect {
+  const width = Math.min(Math.max(frame.width * 0.58, 128), 228);
+  const height = 24;
+  return {
+    left: frame.left + (frame.width - width) / 2,
+    top: frame.top + frame.height / 2 - height / 2,
+    width,
+    height,
+  };
+}
+
 /** Place a normalized box inside the active capture frame. */
 export function mapBoxIntoFrame(box: CropBox, frame: PixelRect): PixelRect {
   return {

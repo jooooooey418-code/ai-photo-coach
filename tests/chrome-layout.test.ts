@@ -56,6 +56,18 @@ describe('camera chrome layout', () => {
     expect(landscape).toContain('right: auto');
   });
 
+  it('keeps the horizon overlay centered, non-interactive, and labeled 水平線', () => {
+    const html = readFileSync('index.html', 'utf8');
+    expect(html).toContain('id="level-btn"');
+    expect(html).toContain('aria-label="水平線"');
+    expect(html).toContain('id="level"');
+    const overlay = css.slice(css.indexOf('.level {'), css.indexOf('.level-tick'));
+    expect(overlay).toContain('pointer-events: none');
+    expect(app).toContain('levelIndicatorRect');
+    expect(app).toContain('enableLevelFromGesture');
+    expect(app).toContain('levelSensor.stop()');
+  });
+
   it('gives zoom presets a 48px target and keeps the shutter at least that large', () => {
     const presets = css.slice(css.indexOf('.zoom-presets button {'), css.indexOf('.zoom-presets button.is-active'));
     expect(presets).toContain('min-height: 48px');

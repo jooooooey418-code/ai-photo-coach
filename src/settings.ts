@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openaiApiKey: '',
   voiceEnabled: false,
   showGrid: false,
+  showLevel: true,
   mode: 'food',
 };
 
@@ -43,6 +44,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     openaiApiKey: str(record.openaiApiKey, ''),
     voiceEnabled: record.voiceEnabled === true,
     showGrid: record.showGrid === true,
+    showLevel: record.showLevel !== false,
     mode,
   };
 }
