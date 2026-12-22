@@ -56,6 +56,7 @@ export interface Settings {
   openaiApiKey: string;
   voiceEnabled: boolean;
   showGrid: boolean;
+  showLevel: boolean;
   mode: ShootMode;
 }
 

@@ -20,6 +20,11 @@
         <video id="video" class="off" playsinline webkit-playsinline muted autoplay disablepictureinpicture></video>
         <img id="still" class="off" alt="" />
         <div id="grid" class="grid" hidden></div>
+        <div id="level" class="level" hidden aria-hidden="true">
+          <span class="level-tick"></span>
+          <span class="level-line"></span>
+          <span class="level-tick"></span>
+        </div>
         <div id="frames" class="frames"></div>
         <div id="hint" class="hint" hidden></div>
         <svg id="loading" class="scan-ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -49,6 +54,9 @@
                   <span id="demo-badge" class="demo-badge" hidden>示範</span>
                   <button type="button" id="grid-btn" class="icon-btn" aria-pressed="false" aria-label="三分格線">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16M8 4v16M16 4v16" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                  </button>
+                  <button type="button" id="level-btn" class="icon-btn" aria-pressed="true" aria-label="水平線" title="水平線">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h5M16 12h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 12h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                   </button>
                   <button type="button" id="flip-btn" class="icon-btn" aria-label="切換前鏡頭與後鏡頭">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7H4v4M16 17h4v-4M5 13a7 7 0 0 0 12 3M19 11A7 7 0 0 0 7 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>

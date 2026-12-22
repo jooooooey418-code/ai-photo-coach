@@ -266,6 +266,7 @@ describe('vision client', () => {
       openaiApiKey: '',
       voiceEnabled: false,
       showGrid: false,
+      showLevel: true,
       mode: 'food' as const,
     };
     expect((await client.coach(gemini, JPEG, 'food')).instruction).toBe('往左半步');
