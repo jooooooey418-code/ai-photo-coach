@@ -15,7 +15,7 @@ import {
 } from './config';
 import { captureCanvas, dataUrlParts, jpegDataUrl } from './capture';
 import { levelIndicatorRect, mapBoxIntoFrame, viewfinderFrameRect, type FrameMode } from './frame';
-import { horizonLineTransform, isHorizonLevel, smoothAngle } from './level';
+import { horizonLineTransform, nextHorizonLock, smoothAngle } from './level';
 import {
   attachLevelSensor,
   browserLevelHost,
@@ -178,7 +178,9 @@ function boot(): void {
   let sourceKind: 'none' | 'camera' | 'file' | 'sample' = 'none';
   let smoothedRoll: number | null = null;
   let levelUsable = false;
+  let levelLocked = false;
   let levelHinted = false;
+  let levelAccessOk = !orientationPermissionNeeded();
 
   const synth = browserSynth();
   const speech = synth ? createSpeechController({ synth }) : null;
@@ -192,10 +194,12 @@ function boot(): void {
       fallback.hidden = true;
       tapPlay.hidden = true;
       void syncZoomFromCamera();
+      resumeLevelSensor();
       renderChrome();
       renderOverlay();
     },
     onStopped: () => {
+      pauseLevelSensor();
       hardwareZoom = null;
       if (zoomValue < 1) zoomValue = 1;
       const plan = planZoom(zoomValue, null, false);
@@ -207,6 +211,7 @@ function boot(): void {
     onError: (message) => {
       video.classList.add('off');
       fallback.hidden = false;
+      pauseLevelSensor();
       renderChrome();
       toast(message);
     },
@@ -236,10 +241,28 @@ function boot(): void {
 
   function renderLevel(): void {
     const show = settings.showLevel && cameraLive() && levelUsable;
+    if (!show) levelLocked = false;
+    else if (smoothedRoll != null) levelLocked = nextHorizonLock(levelLocked, smoothedRoll);
     level.hidden = !show;
-    level.classList.toggle('is-level', show && smoothedRoll != null && isHorizonLevel(smoothedRoll));
+    level.classList.toggle('is-level', show && levelLocked);
     if (levelLine && smoothedRoll != null) levelLine.style.transform = horizonLineTransform(smoothedRoll);
     levelBtn.setAttribute('aria-pressed', settings.showLevel ? 'true' : 'false');
+  }
+
+  function pauseLevelSensor(): void {
+    levelSensor.stop();
+    levelUsable = false;
+    smoothedRoll = null;
+    levelLocked = false;
+    renderLevel();
+  }
+
+  function resumeLevelSensor(): void {
+    if (!settings.showLevel || !cameraLive() || !levelAccessOk) {
+      pauseLevelSensor();
+      return;
+    }
+    levelSensor.start();
   }
 
   function renderChrome(): void {
@@ -964,30 +987,27 @@ function boot(): void {
 
   function hintLevelPermission(permission: OrientationPermission): void {
     if (permission === 'denied') {
-      toast('沒有動作感應權限，水平線無法使用。');
+      toast('沒有動作感應權限，無法顯示水平線。');
       return;
     }
     if (permission === 'prompt' || (permission !== 'granted' && permission !== 'unsupported')) {
-      toast('請再點一次「水平線」，允許動作感應。');
+      toast('請再點一次水平線，允許動作感應。');
     }
   }
 
   async function enableLevelFromGesture(announce: boolean): Promise<void> {
     if (!settings.showLevel) {
-      levelSensor.stop();
-      levelUsable = false;
-      smoothedRoll = null;
-      renderLevel();
+      pauseLevelSensor();
       return;
     }
-    const permission = await levelSensor.enableFromGesture();
+    const permission = await levelSensor.requestAccess();
     if (permission === 'granted' || permission === 'unsupported') {
-      renderLevel();
+      levelAccessOk = true;
+      resumeLevelSensor();
       return;
     }
-    levelUsable = false;
-    smoothedRoll = null;
-    renderLevel();
+    levelAccessOk = false;
+    pauseLevelSensor();
     if (!levelHinted || announce) {
       levelHinted = true;
       hintLevelPermission(permission);
@@ -1224,17 +1244,15 @@ function boot(): void {
   renderSafety();
   renderZoomUi();
   renderChrome();
-  if (settings.showLevel && !orientationPermissionNeeded()) {
-    void enableLevelFromGesture(false);
-  }
   window.addEventListener('pagehide', () => {
-    levelSensor.stop();
-    levelUsable = false;
-    smoothedRoll = null;
-    renderLevel();
+    pauseLevelSensor();
   });
   window.addEventListener('pageshow', () => {
-    if (settings.showLevel && !orientationPermissionNeeded()) void enableLevelFromGesture(false);
+    resumeLevelSensor();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseLevelSensor();
+    else resumeLevelSensor();
   });
   bindViewport(document.documentElement, window, () => {
     renderOverlay();

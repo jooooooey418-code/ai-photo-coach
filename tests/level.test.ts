@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { levelIndicatorRect, viewfinderFrameRect } from '../src/frame';
 import {
   displayRoll,
+  foldHorizonRoll,
   horizonFromOrientation,
   horizonLineTransform,
   isHorizonLevel,
+  LEVEL_RELEASE_DEG,
   LEVEL_SNAP_DEG,
+  nextHorizonLock,
   smoothAngle,
   wrap180,
 } from '../src/level';
@@ -46,11 +49,40 @@ describe('level snap, wrap, and smoothing', () => {
   it('snaps inside ±1.25° and stays unlocked just outside', () => {
     expect(LEVEL_SNAP_DEG).toBeGreaterThanOrEqual(1);
     expect(LEVEL_SNAP_DEG).toBeLessThanOrEqual(1.5);
+    expect(LEVEL_RELEASE_DEG).toBeGreaterThanOrEqual(1.75);
+    expect(LEVEL_RELEASE_DEG).toBeLessThanOrEqual(2);
     expect(isHorizonLevel(0)).toBe(true);
     expect(isHorizonLevel(1.2)).toBe(true);
     expect(isHorizonLevel(-1.25)).toBe(true);
     expect(isHorizonLevel(1.4)).toBe(false);
     expect(isHorizonLevel(179)).toBe(false);
+  });
+
+  it('uses hysteresis so 1.2°/1.3° tremor does not flicker the gold lock', () => {
+    expect(nextHorizonLock(false, 1.3)).toBe(false);
+    expect(nextHorizonLock(false, 1.2)).toBe(true);
+    expect(nextHorizonLock(true, 1.3)).toBe(true);
+    expect(nextHorizonLock(true, 1.79)).toBe(true);
+    expect(nextHorizonLock(true, 1.8)).toBe(false);
+    expect(nextHorizonLock(true, -1.79)).toBe(true);
+    expect(nextHorizonLock(true, -1.8)).toBe(false);
+
+    const countSwitches = (samples: number[]) => {
+      let locked = false;
+      let switches = 0;
+      for (const sample of samples) {
+        const next = nextHorizonLock(locked, sample);
+        if (next !== locked) switches += 1;
+        locked = next;
+      }
+      return switches;
+    };
+
+    const alternating = Array.from({ length: 60 }, (_, index) => (index % 2 === 0 ? 1.2 : 1.3));
+    expect(countSwitches(alternating)).toBe(1);
+
+    const noise = Array.from({ length: 120 }, (_, index) => 1.25 + (index % 2 === 0 ? -0.15 : 0.15));
+    expect(countSwitches(noise)).toBe(1);
   });
 
   it('wraps across ±180° instead of jumping the long way', () => {
@@ -73,6 +105,30 @@ describe('level snap, wrap, and smoothing', () => {
     expect(horizonLineTransform(12)).toBe('rotate(-12deg)');
     expect(displayRoll(80)).toBe(40);
     expect(horizonLineTransform(-80)).toBe('rotate(40deg)');
+  });
+
+  it('folds ±180° so the drawn line does not jump when roll wraps', () => {
+    expect(foldHorizonRoll(175)).toBeCloseTo(-5);
+    expect(foldHorizonRoll(180)).toBeCloseTo(0);
+    expect(foldHorizonRoll(-175)).toBeCloseTo(5);
+    expect(foldHorizonRoll(-180)).toBeCloseTo(0);
+
+    const sweepForward = [175, 180, -175].map((roll) => displayRoll(roll));
+    expect(sweepForward[0]).toBeCloseTo(-5);
+    expect(sweepForward[1]).toBeCloseTo(0);
+    expect(sweepForward[2]).toBeCloseTo(5);
+    expect(Math.abs(sweepForward[1]! - sweepForward[0]!)).toBeLessThan(10);
+    expect(Math.abs(sweepForward[2]! - sweepForward[1]!)).toBeLessThan(10);
+
+    const sweepBack = [-175, -180, 175].map((roll) => displayRoll(roll));
+    expect(sweepBack[0]).toBeCloseTo(5);
+    expect(sweepBack[1]).toBeCloseTo(0);
+    expect(sweepBack[2]).toBeCloseTo(-5);
+    expect(Math.abs(sweepBack[1]! - sweepBack[0]!)).toBeLessThan(10);
+    expect(Math.abs(sweepBack[2]! - sweepBack[1]!)).toBeLessThan(10);
+
+    expect(horizonLineTransform(175)).toBe('rotate(5deg)');
+    expect(horizonLineTransform(-175)).toBe('rotate(-5deg)');
   });
 });
 
@@ -152,6 +208,8 @@ describe('orientation sensor lifecycle', () => {
       },
       onUnavailable: () => undefined,
     });
+    await expect(sensor.requestAccess()).resolves.toBe('granted');
+    expect(sensor.listening).toBe(false);
     await expect(sensor.enableFromGesture()).resolves.toBe('granted');
     expect(sensor.listening).toBe(true);
     expect(host.listeners).toBe(1);

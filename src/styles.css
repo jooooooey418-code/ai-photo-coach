@@ -924,6 +924,8 @@ input[type="text"], input[type="password"], input[type="url"] {
   max-width: min(420px, calc(100% - 24px));
   padding: 12px 14px;
   border-radius: 14px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   background: rgba(20, 20, 22, 0.94);
   border: 1px solid var(--line);
   opacity: 0;

@@ -133,6 +133,12 @@ export function attachLevelSensor(
     },
     start,
     stop,
+    async requestAccess(): Promise<OrientationPermission> {
+      if (!orientationPermissionNeeded(host.requestPermission)) return 'unsupported';
+      const permission = await requestOrientationPermission(host.requestPermission);
+      if (permission !== 'granted') stop();
+      return permission;
+    },
     async enableFromGesture(): Promise<OrientationPermission> {
       if (orientationPermissionNeeded(host.requestPermission)) {
         const permission = await requestOrientationPermission(host.requestPermission);
@@ -140,9 +146,11 @@ export function attachLevelSensor(
           stop();
           return permission;
         }
+        start();
+        return 'granted';
       }
       start();
-      return host.requestPermission ? 'granted' : 'unsupported';
+      return 'unsupported';
     },
   };
 }

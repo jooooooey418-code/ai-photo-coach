@@ -65,7 +65,8 @@ describe('camera chrome layout', () => {
     expect(overlay).toContain('pointer-events: none');
     expect(app).toContain('levelIndicatorRect');
     expect(app).toContain('enableLevelFromGesture');
-    expect(app).toContain('levelSensor.stop()');
+    expect(app).toContain('pauseLevelSensor');
+    expect(app).toContain('resumeLevelSensor');
   });
 
   it('gives zoom presets a 48px target and keeps the shutter at least that large', () => {
